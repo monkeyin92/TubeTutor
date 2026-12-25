@@ -128,6 +128,9 @@ async def test_slot_route(request: Request, body: SlotTestRequest) -> SlotTestRe
                 stage=stage_map[body.slot],  # type: ignore[arg-type]
                 temperature=0.0,
                 binding_override=body.binding,
+                reasoning_effort_override="low",
+                priority="interactive",
+                timeout_override=60,
             )
             return SlotTestResponse(
                 ok=True,

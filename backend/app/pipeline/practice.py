@@ -241,6 +241,8 @@ async def generate_practice_labs_for_module(
         user_text=user_text,
         stage="lecture",
         temperature=0.25,
+        reasoning_effort_override="medium",
+        priority="interactive",
     )
     labs = normalize_practice_labs(data.get("practice_labs"))
     if not labs:
@@ -301,6 +303,9 @@ async def evaluate_practice_submission(
         user_text=user_text,
         stage="tutor",
         temperature=0.2,
+        reasoning_effort_override="low",
+        priority="interactive",
+        timeout_override=90,
     )
     try:
         score = max(0, min(100, int(round(float(data.get("score", 0))))))

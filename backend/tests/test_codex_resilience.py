@@ -420,3 +420,87 @@ async def test_image_gen_codex_retries_at_low_on_timeout(tmp_path: Path) -> None
     assert "model_reasoning_effort=low" in recorded_cmds[1]
     assert data.startswith(b"\x89PNG\r\n\x1a\n")
     assert mime == "image/png"
+
+
+@pytest.mark.asyncio
+async def test_interactive_calls_bypass_saturated_batch_cli_gate() -> None:
+    settings = Settings(llm_provider="codex", max_concurrent_modules=1)
+    client = LLMClient(settings=settings)
+
+    batch_entered = asyncio.Event()
+    release_batch = asyncio.Event()
+
+    async def fake_run(cmd, *, stdin_text=None, cwd=None, timeout_sec=None):
+        out_idx = cmd.index("-o") + 1
+        if stdin_text and "BATCH_MARKER" in stdin_text:
+            batch_entered.set()
+            await release_batch.wait()
+            Path(cmd[out_idx]).write_text("batch-done", encoding="utf-8")
+            return 0, "", ""
+        Path(cmd[out_idx]).write_text("interactive-ok", encoding="utf-8")
+        return 0, "", ""
+
+    with patch.object(client, "_run_subprocess", side_effect=fake_run):
+        batch_task = asyncio.create_task(
+            client.chat_text(
+                system_prompt="sys",
+                user_text="BATCH_MARKER",
+                stage="lecture",
+            )
+        )
+        await asyncio.wait_for(batch_entered.wait(), timeout=2.0)
+
+        tutor_res = await asyncio.wait_for(
+            client.chat_text(
+                system_prompt="sys",
+                user_text="tutor question",
+                stage="tutor",
+            ),
+            timeout=2.0,
+        )
+        explicit_res = await asyncio.wait_for(
+            client.chat_text(
+                system_prompt="sys",
+                user_text="slot test",
+                stage="lecture",
+                priority="interactive",
+            ),
+            timeout=2.0,
+        )
+
+        assert tutor_res == "interactive-ok"
+        assert explicit_res == "interactive-ok"
+        assert not batch_task.done()
+
+        release_batch.set()
+        assert await asyncio.wait_for(batch_task, timeout=2.0) == "batch-done"
+
+
+@pytest.mark.asyncio
+async def test_grade_short_answer_uses_interactive_low_effort_and_short_timeout() -> None:
+    from app.pipeline.generator import grade_short_answer
+
+    captured: dict[str, object] = {}
+
+    async def fake_chat_json(**kwargs):
+        captured.update(kwargs)
+        return {"score": 85, "is_correct": True, "feedback": "回答准确"}
+
+    settings = Settings(llm_provider="codex")
+    llm = LLMClient(settings=settings)
+    with patch.object(llm, "chat_json", side_effect=fake_chat_json):
+        res = await grade_short_answer(
+            llm=llm,
+            question="解释边界条件",
+            reference_answer="先独立思考再求助",
+            explanation="需指出两个边界条件",
+            user_answer="先试错再看提示",
+            lecture_excerpt="字" * 4000,
+        )
+
+    assert captured["stage"] == "tutor"
+    assert captured["priority"] == "interactive"
+    assert captured["reasoning_effort_override"] == "low"
+    assert captured["timeout_override"] == 90
+    assert len(str(captured["user_text"])) < 2600
+    assert res == {"score": 85, "is_correct": True, "feedback": "回答准确"}

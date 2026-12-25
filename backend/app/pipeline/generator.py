@@ -649,7 +649,7 @@ async def grade_short_answer(
         f"### 题目\n{question}\n\n"
         f"### 参考答案\n{reference_answer}\n\n"
         f"### 采分点解析\n{explanation}\n\n"
-        f"### 讲义相关摘录\n{lecture_excerpt[:3000]}\n\n"
+        f"### 讲义相关摘录\n{lecture_excerpt[:1800]}\n\n"
         f"### 学生作答\n{user_answer}\n\n"
         "请给出客观温和的批改，仅输出 JSON 对象：\n"
         "{\n"
@@ -663,6 +663,9 @@ async def grade_short_answer(
         user_text=user_text,
         stage="tutor",
         temperature=0.15,
+        reasoning_effort_override="low",
+        priority="interactive",
+        timeout_override=90,
     )
     raw_score = data.get("score", 0)
     try:

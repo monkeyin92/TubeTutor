@@ -29,6 +29,7 @@ from app.settings_store import SettingsManager, is_local_loopback_url
 logger = logging.getLogger(__name__)
 
 LLMStage = Literal["lecture", "audit", "tutor"]
+LLMPriority = Literal["batch", "interactive"]
 _EFFORT_SUFFIX_RE = re.compile(r"-(low|medium|high|xhigh|max)$", re.I)
 
 
@@ -347,6 +348,10 @@ class LLMClient:
         self._openai_clients: dict[tuple[str, str, int], AsyncOpenAI] = {}
         self._json_mode_supported: dict[str, bool] = {}
         self._cli_gate = _DynamicConcurrencyGate(self._current_cli_limit)
+        self._interactive_cli_gate = asyncio.Semaphore(2)
+
+    def _gate_for(self, priority: LLMPriority = "batch") -> Any:
+        return self._interactive_cli_gate if priority == "interactive" else self._cli_gate
 
     def _current_cli_limit(self) -> int:
         if self.settings_manager is not None:
@@ -604,6 +609,7 @@ class LLMClient:
         user_text: str,
         image_items: list[tuple[str, Path]],
         expect_json: bool,
+        priority: LLMPriority = "batch",
     ) -> str:
         if not bin_path:
             raise LLMError("未找到 codex CLI，请安装或在设置中心指定路径")
@@ -662,7 +668,7 @@ class LLMClient:
                 cmd.append("-")
 
                 try:
-                    async with self._cli_gate:
+                    async with self._gate_for(priority):
                         rc, stdout, stderr = await self._run_subprocess(
                             cmd, stdin_text=combined, cwd=tmp_dir, timeout_sec=timeout
                         )
@@ -698,6 +704,7 @@ class LLMClient:
         user_text: str,
         image_items: list[tuple[str, Path]],
         expect_json: bool,
+        priority: LLMPriority = "batch",
     ) -> str:
         if not bin_path:
             raise LLMError("未找到 agy CLI，请安装或在设置中心指定路径")
@@ -742,7 +749,7 @@ class LLMClient:
                 cmd.extend(["--effort", reasoning_effort])
             cmd.extend(_split_extra_args(extra_args))
 
-            async with self._cli_gate:
+            async with self._gate_for(priority):
                 rc, stdout, stderr = await self._run_subprocess(cmd, cwd=tmp_dir, timeout_sec=timeout)
             result = stdout.strip()
             if rc != 0 and not result:
@@ -762,6 +769,7 @@ class LLMClient:
         user_text: str,
         image_items: list[tuple[str, Path]],
         expect_json: bool,
+        priority: LLMPriority = "batch",
     ) -> str:
         if not bin_path:
             raise LLMError("未找到 claude CLI，请安装或在设置中心指定路径")
@@ -787,7 +795,7 @@ class LLMClient:
                 cmd.extend(["--model", cleaned_model])
             cmd.extend(_split_extra_args(extra_args))
 
-            async with self._cli_gate:
+            async with self._gate_for(priority):
                 rc, stdout, stderr = await self._run_subprocess(
                     cmd, stdin_text=combined, cwd=tmp_dir, timeout_sec=timeout
                 )
@@ -857,6 +865,8 @@ class LLMClient:
         history: list[dict[str, str]] | None = None,
         binding_override: SlotBinding | None = None,
         reasoning_effort_override: str | None = None,
+        priority: LLMPriority | None = None,
+        timeout_override: int | None = None,
     ) -> str:
         info = self._resolve_binding(stage, binding_override)
         kind = info["kind"]
@@ -866,6 +876,12 @@ class LLMClient:
             reasoning_effort_override.strip()
             if reasoning_effort_override is not None
             else str(info.get("reasoning_effort") or "")
+        )
+        effective_priority: LLMPriority = priority or ("interactive" if stage == "tutor" else "batch")
+        effective_timeout = (
+            max(15, int(timeout_override))
+            if timeout_override is not None
+            else int(info.get("timeout") or 240)
         )
 
         if kind == "openai":
@@ -892,7 +908,7 @@ class LLMClient:
                 base_url=str(info.get("base_url") or ""),
                 api_key=str(info.get("api_key") or ""),
                 model=model,
-                timeout=int(info.get("timeout") or 240),
+                timeout=effective_timeout,
                 messages=messages,
                 temperature=temperature,
                 json_mode=json_mode,
@@ -913,11 +929,12 @@ class LLMClient:
                 model=model,
                 reasoning_effort=effective_effort,
                 extra_args=str(info.get("extra_args") or ""),
-                timeout=int(info.get("timeout") or 240),
+                timeout=effective_timeout,
                 system_prompt=system_prompt,
                 user_text=merged_user,
                 image_items=imgs,
                 expect_json=json_mode,
+                priority=effective_priority,
             )
         if kind == "agy":
             return await self._call_agy_cli(
@@ -925,28 +942,30 @@ class LLMClient:
                 model=model,
                 reasoning_effort=effective_effort,
                 extra_args=str(info.get("extra_args") or ""),
-                timeout=int(info.get("timeout") or 240),
+                timeout=effective_timeout,
                 system_prompt=system_prompt,
                 user_text=merged_user,
                 image_items=imgs,
                 expect_json=json_mode,
+                priority=effective_priority,
             )
         if kind == "claude":
             return await self._call_claude_cli(
                 bin_path=info.get("bin"),
                 model=model,
                 extra_args=str(info.get("extra_args") or ""),
-                timeout=int(info.get("timeout") or 240),
+                timeout=effective_timeout,
                 system_prompt=system_prompt,
                 user_text=merged_user,
                 image_items=imgs,
                 expect_json=json_mode,
+                priority=effective_priority,
             )
         if kind == "custom_cli":
             return await self._call_custom_cli(
                 template=str(info.get("cmd") or ""),
                 model=model,
-                timeout=int(info.get("timeout") or 240),
+                timeout=effective_timeout,
                 system_prompt=system_prompt,
                 user_text=merged_user,
                 image_items=imgs,
@@ -963,7 +982,10 @@ class LLMClient:
         stage: LLMStage = "lecture",
         temperature: float = 0.2,
         reasoning_effort_override: str | None = None,
+        priority: LLMPriority | None = None,
+        timeout_override: int | None = None,
     ) -> dict[str, Any]:
+        effective_priority: LLMPriority = priority or ("interactive" if stage == "tutor" else "batch")
         raw = await self.chat_text(
             system_prompt=system_prompt,
             user_text=user_text,
@@ -972,6 +994,8 @@ class LLMClient:
             temperature=temperature,
             json_mode=True,
             reasoning_effort_override=reasoning_effort_override,
+            priority=effective_priority,
+            timeout_override=timeout_override,
         )
         try:
             return parse_llm_json(raw)
@@ -991,6 +1015,8 @@ class LLMClient:
                 temperature=0.0,
                 json_mode=True,
                 reasoning_effort_override="low",
+                priority=effective_priority,
+                timeout_override=timeout_override,
             )
             return parse_llm_json(repaired_raw)
 
@@ -1053,6 +1079,7 @@ class LLMClient:
             temperature=temperature,
             json_mode=False,
             history=history,
+            priority="interactive",
         )
         chunk_size = 24
         for idx in range(0, len(full_text), chunk_size):
@@ -1069,6 +1096,9 @@ class LLMClient:
                 stage="lecture",
                 temperature=0.0,
                 json_mode=False,
+                reasoning_effort_override="low",
+                priority="interactive",
+                timeout_override=60,
             )
             return {
                 "ok": True,
