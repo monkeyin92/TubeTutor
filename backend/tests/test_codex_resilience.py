@@ -504,3 +504,15 @@ async def test_grade_short_answer_uses_interactive_low_effort_and_short_timeout(
     assert captured["timeout_override"] == 90
     assert len(str(captured["user_text"])) < 2600
     assert res == {"score": 85, "is_correct": True, "feedback": "回答准确"}
+
+
+def test_prompts_forbid_fabricated_formulas_and_prefer_visuals() -> None:
+    from app.pipeline.generator import PASS1_SYSTEM_PROMPT, PASS2_SYSTEM_PROMPT
+
+    assert "严禁无中生有编造数学公式" in PASS1_SYSTEM_PROMPT
+    assert "严禁用 `$$...$$` 包裹中文文字流程图或箭头链" in PASS1_SYSTEM_PROMPT
+    for visual in ("stepper", "flow", "compare", "matrix", "生活化"):
+        assert visual in PASS1_SYSTEM_PROMPT
+    assert "严禁为凑图解类型而自造公式" in PASS1_SYSTEM_PROMPT
+    assert "严禁编造原片未出现的公式" in PASS2_SYSTEM_PROMPT
+    assert "Markdown 表格" in PASS2_SYSTEM_PROMPT
