@@ -341,37 +341,44 @@ class ImageService:
 
         assets_dir = course_dir / "generated_images"
         assets_dir.mkdir(parents=True, exist_ok=True)
+        valid_items = [
+            item
+            for item in illustrations[:2]
+            if str(item.get("prompt") or "").strip()
+        ]
+        if not valid_items:
+            raise ImageConfigPauseError("本节缺少有效的概念插画提示词，已暂停等待重试。")
+
+        async def _gen_one(item: dict[str, Any]) -> dict[str, Any]:
+            prompt = str(item.get("prompt") or "").strip()
+            img_bytes, mime = await self.generate_bytes(prompt=prompt)
+            ext = ".jpg" if "jpeg" in mime else (".webp" if "webp" in mime else ".png")
+            safe_title = re.sub(r"[^a-zA-Z0-9_-]+", "", str(item.get("title") or "fig"))[:16] or "fig"
+            fname = f"illus_{safe_title}_{uuid.uuid4().hex[:8]}{ext}"
+            (assets_dir / fname).write_bytes(img_bytes)
+            return {
+                "filename": fname,
+                "url": f"/api/courses/{course_id}/assets/{fname}",
+                "title": str(item.get("title") or "概念示意图").strip(),
+                "caption": str(item.get("caption") or "").strip(),
+                "insert_after_heading": str(item.get("insert_after_heading") or "").strip(),
+            }
+
+        results = await asyncio.gather(
+            *[_gen_one(item) for item in valid_items],
+            return_exceptions=True,
+        )
         saved: list[dict[str, Any]] = []
         last_err: Exception | None = None
+        for res in results:
+            if isinstance(res, Exception):
+                last_err = res
+                logger.warning("Mandatory illustration generation failed: %s", res)
+            else:
+                saved.append(res)
 
-        for item in illustrations[:2]:
-            prompt = str(item.get("prompt") or "").strip()
-            if not prompt:
-                continue
-            try:
-                img_bytes, mime = await self.generate_bytes(prompt=prompt)
-                ext = ".jpg" if "jpeg" in mime else (".webp" if "webp" in mime else ".png")
-                safe_title = re.sub(r"[^a-zA-Z0-9_-]+", "", str(item.get("title") or "fig"))[:16] or "fig"
-                fname = f"illus_{safe_title}_{uuid.uuid4().hex[:8]}{ext}"
-                (assets_dir / fname).write_bytes(img_bytes)
-                saved.append(
-                    {
-                        "filename": fname,
-                        "url": f"/api/courses/{course_id}/assets/{fname}",
-                        "title": str(item.get("title") or "概念示意图").strip(),
-                        "caption": str(item.get("caption") or "").strip(),
-                        "insert_after_heading": str(item.get("insert_after_heading") or "").strip(),
-                    }
-                )
-            except Exception as exc:
-                last_err = exc
-                logger.warning("Mandatory illustration generation failed: %s", exc)
-                if not saved:
-                    raise ImageConfigPauseError(
-                        f"生图失败：{exc}。已暂停任务并保留已完成进度，请前往「模型与设置中心」检查或更换本地生图 Agent（Codex CLI / Antigravity Nano Banana）或第三方生图 API URL，然后点击「已配好，断点继续」。"
-                    ) from exc
         if not saved:
             raise ImageConfigPauseError(
-                f"未能生成本节概念插画（{last_err or '无有效生图提示'}）。请前往「模型与设置中心」检查生图配置后继续。"
-            )
+                f"生图失败：{last_err or '无有效生图提示'}。已暂停任务并保留已完成进度，请前往「模型与设置中心」检查或更换本地生图 Agent（Codex CLI / Antigravity Nano Banana）或第三方生图 API URL，然后点击「已配好，断点继续」。"
+            ) from last_err
         return saved

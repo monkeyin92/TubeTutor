@@ -14,7 +14,7 @@ import shutil
 import signal
 import tempfile
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -307,6 +307,33 @@ def _clean_model_name(model: str) -> str:
     return cleaned
 
 
+class _DynamicConcurrencyGate:
+    """Async concurrency gate whose limit is re-read live on every acquire/release."""
+
+    def __init__(self, limit_fn: Callable[[], int]) -> None:
+        self._limit_fn = limit_fn
+        self._active = 0
+        self._cond = asyncio.Condition()
+
+    def current_limit(self) -> int:
+        try:
+            return max(1, int(self._limit_fn()))
+        except Exception:
+            return 1
+
+    async def __aenter__(self) -> _DynamicConcurrencyGate:
+        async with self._cond:
+            while self._active >= self.current_limit():
+                await self._cond.wait()
+            self._active += 1
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        async with self._cond:
+            self._active = max(0, self._active - 1)
+            self._cond.notify_all()
+
+
 class LLMClient:
     """Unified multimodal client supporting hot-reloaded SettingsManager and local/cloud providers."""
 
@@ -319,9 +346,12 @@ class LLMClient:
         self.settings_manager = settings_manager
         self._openai_clients: dict[tuple[str, str, int], AsyncOpenAI] = {}
         self._json_mode_supported: dict[str, bool] = {}
-        self._cli_semaphore = asyncio.Semaphore(
-            max(1, min(3, settings.max_concurrent_modules if settings else 2))
-        )
+        self._cli_gate = _DynamicConcurrencyGate(self._current_cli_limit)
+
+    def _current_cli_limit(self) -> int:
+        if self.settings_manager is not None:
+            return max(1, min(6, self.settings_manager.get_runtime().network.max_concurrent_modules))
+        return max(1, min(6, self.settings.max_concurrent_modules if self.settings else 3))
 
     def _resolve_binding(
         self,
@@ -594,6 +624,8 @@ class LLMClient:
                 effort_attempts.append("high")
             elif eff_low == "xhigh":
                 effort_attempts.append("medium")
+            elif eff_low == "high":
+                effort_attempts.append("medium")
 
             last_exc: LLMError | None = None
             for attempt_idx, cur_effort in enumerate(effort_attempts):
@@ -626,7 +658,7 @@ class LLMClient:
                 cmd.append("-")
 
                 try:
-                    async with self._cli_semaphore:
+                    async with self._cli_gate:
                         rc, stdout, stderr = await self._run_subprocess(
                             cmd, stdin_text=combined, cwd=tmp_dir, timeout_sec=timeout
                         )
@@ -706,7 +738,7 @@ class LLMClient:
                 cmd.extend(["--effort", reasoning_effort])
             cmd.extend(_split_extra_args(extra_args))
 
-            async with self._cli_semaphore:
+            async with self._cli_gate:
                 rc, stdout, stderr = await self._run_subprocess(cmd, cwd=tmp_dir, timeout_sec=timeout)
             result = stdout.strip()
             if rc != 0 and not result:
@@ -751,7 +783,7 @@ class LLMClient:
                 cmd.extend(["--model", cleaned_model])
             cmd.extend(_split_extra_args(extra_args))
 
-            async with self._cli_semaphore:
+            async with self._cli_gate:
                 rc, stdout, stderr = await self._run_subprocess(
                     cmd, stdin_text=combined, cwd=tmp_dir, timeout_sec=timeout
                 )

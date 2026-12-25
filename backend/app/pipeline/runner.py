@@ -370,8 +370,12 @@ class PipelineManager:
             raise RuntimeError(f"未找到小节 {module_id}")
 
         try:
-            # Pass 1 (reuse existing Pass 1 on resume if audit alone had failed)
+            # Pass 1 (reuse existing Pass 1 on resume if audit/illustrations alone had failed)
             pass1_md = mod["pass1_markdown"].strip()
+            planned_illustrations: list[dict[str, Any]] = []
+            saved_illustrations: list[dict[str, Any]] = list(mod.get("illustrations") or [])
+            need_illus = False
+
             if force_regenerate or not pass1_md:
                 self.db.update_module(module_id, status="generating", error_message=None)
                 self.emit_course_snapshot(course_id)
@@ -395,6 +399,8 @@ class PipelineManager:
                             "insert_after_heading": "",
                         }
                     ]
+                saved_illustrations = []
+                need_illus = self.image_service is not None
 
                 self.db.update_module(
                     module_id,
@@ -407,34 +413,16 @@ class PipelineManager:
                     key_concepts=p1["key_concepts"],
                     quizzes=p1["quizzes"],
                     practice_labs=p1.get("practice_labs", []),
-                    status="generating",
+                    illustrations=[],
+                    status="auditing",
                     audit_status="pending",
                     error_message=None,
                 )
                 self.emit_course_snapshot(course_id)
-
-                saved_illustrations: list[dict[str, Any]] = []
-                if self.image_service is not None:
-                    saved_illustrations = await self.image_service.generate_for_module(
-                        course_id=course_id,
-                        course_dir=frames_dir.parent,
-                        illustrations=planned_illustrations,
-                    )
-                    pass1_md = insert_generated_illustrations(pass1_md, saved_illustrations)
-
-                self.db.update_module(
-                    module_id,
-                    illustrations=saved_illustrations,
-                    pass1_markdown=pass1_md,
-                    lecture_markdown=pass1_md,
-                    status="auditing",
-                    error_message=None,
-                )
-                self.emit_course_snapshot(course_id)
             else:
-                existing_illus = mod.get("illustrations") or []
-                if self.image_service is not None and not existing_illus:
-                    fallback_illus = [
+                if self.image_service is not None and not saved_illustrations:
+                    need_illus = True
+                    planned_illustrations = [
                         {
                             "title": mod["title"],
                             "caption": f"{mod['title']} 核心概念示意图",
@@ -445,47 +433,76 @@ class PipelineManager:
                             "insert_after_heading": "",
                         }
                     ]
-                    saved_illustrations = await self.image_service.generate_for_module(
-                        course_id=course_id,
-                        course_dir=frames_dir.parent,
-                        illustrations=fallback_illus,
-                    )
-                    pass1_md = insert_generated_illustrations(pass1_md, saved_illustrations)
-                    self.db.update_module(
-                        module_id,
-                        illustrations=saved_illustrations,
-                        pass1_markdown=pass1_md,
-                        lecture_markdown=pass1_md,
-                    )
                 self.db.update_module(module_id, status="auditing", error_message=None)
                 self.emit_course_snapshot(course_id)
 
-            # Pass 2 omission audit
+            # Run concept illustrations and Pass 2 omission audit concurrently
             mod_latest = self.db.get_module(course_id, module_id) or mod
-            try:
-                p2 = await audit_module_pass2(
-                    llm=self.llm,
-                    module=mod_latest,
-                    pass1_markdown=pass1_md,
+            audit_coro = audit_module_pass2(
+                llm=self.llm,
+                module=mod_latest,
+                pass1_markdown=pass1_md,
+            )
+            if need_illus and self.image_service is not None:
+                illus_coro = self.image_service.generate_for_module(
+                    course_id=course_id,
+                    course_dir=frames_dir.parent,
+                    illustrations=planned_illustrations,
                 )
+                illus_result, audit_result = await asyncio.gather(
+                    illus_coro,
+                    audit_coro,
+                    return_exceptions=True,
+                )
+                if isinstance(illus_result, BaseException):
+                    if isinstance(illus_result, ImageConfigPauseError):
+                        raise illus_result
+                    if isinstance(illus_result, Exception):
+                        raise ImageConfigPauseError(f"生图失败：{illus_result}") from illus_result
+                    raise illus_result
+                saved_illustrations = illus_result
+            else:
+                try:
+                    audit_result = await audit_coro
+                except Exception as exc:
+                    audit_result = exc
+
+            new_pass1_md = (
+                insert_generated_illustrations(pass1_md, saved_illustrations)
+                if need_illus and saved_illustrations
+                else pass1_md
+            )
+
+            if isinstance(audit_result, BaseException):
+                if isinstance(audit_result, asyncio.CancelledError):
+                    raise audit_result
+                logger.warning("Pass 2 audit failed for module %s: %s", module_id, audit_result)
+                # Keep complete Pass 1 lecture (+ illustrations) instead of losing generated work
                 self.db.update_module(
                     module_id,
-                    lecture_markdown=p2["lecture_markdown"],
-                    audit_status=p2["audit_status"],
-                    audit_summary=p2["audit_summary"],
-                    audit_omissions=p2["audit_omissions"],
+                    illustrations=saved_illustrations,
+                    pass1_markdown=new_pass1_md,
+                    lecture_markdown=new_pass1_md,
+                    audit_status="failed",
+                    audit_summary=f"审计暂未完成：{str(audit_result)[:180]}",
+                    audit_omissions=[],
                     status="completed",
                     error_message=None,
                 )
-            except Exception as audit_exc:
-                logger.warning("Pass 2 audit failed for module %s: %s", module_id, audit_exc)
-                # Keep complete Pass 1 lecture instead of losing generated work
+            else:
+                final_md = (
+                    insert_generated_illustrations(audit_result["lecture_markdown"], saved_illustrations)
+                    if need_illus and saved_illustrations
+                    else audit_result["lecture_markdown"]
+                )
                 self.db.update_module(
                     module_id,
-                    lecture_markdown=pass1_md,
-                    audit_status="failed",
-                    audit_summary=f"审计暂未完成：{str(audit_exc)[:180]}",
-                    audit_omissions=[],
+                    illustrations=saved_illustrations,
+                    pass1_markdown=new_pass1_md,
+                    lecture_markdown=final_md,
+                    audit_status=audit_result["audit_status"],
+                    audit_summary=audit_result["audit_summary"],
+                    audit_omissions=audit_result["audit_omissions"],
                     status="completed",
                     error_message=None,
                 )

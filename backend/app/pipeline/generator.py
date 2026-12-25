@@ -264,55 +264,6 @@ JSON Schema:
       "insert_after_heading": "匹配的正文二级标题"
     }
   ],
-  "practice_labs": [
-    {
-      "mode": "fill_core",
-      "title": "围绕本节核心 20-50 行逻辑的填空实战",
-      "language": "python",
-      "scenario": "真实工程模拟背景",
-      "why_hand_code": "为何必须亲手写这 20-50 行（暴露空值/边界/状态转移/锁粒度盲区）",
-      "scaffold_code": "完整舞台与模拟数据，仅把核心 1-2 个函数体留空 # TODO",
-      "test_code": "纯标准库 assert 单元测试，结尾 print('ALL_TESTS_PASSED')",
-      "solution_code": "参考实现",
-      "hints": ["提示1", "提示2"],
-      "hidden_bugs": [],
-      "design_prompt": "",
-      "critique_questions": [],
-      "twist_challenge": ""
-    },
-    {
-      "mode": "bug_hunt",
-      "title": "隐蔽生产 Bug 狩猎与破坏性改造",
-      "language": "python",
-      "scenario": "看似能跑通但暗埋 2 个真实生产 Bug 的示例（代码注释中严禁提示 Bug 位置！）",
-      "why_hand_code": "亲手 Debug 一次建立的心理模型远超抄代码五遍",
-      "scaffold_code": "...",
-      "test_code": "能触发这两个 Bug 失败的 assert 测试",
-      "solution_code": "...",
-      "hints": [],
-      "hidden_bugs": [
-        {"symptom": "外在症状", "root_cause": "根本原因", "fix_explanation": "修复方式"}
-      ],
-      "design_prompt": "",
-      "critique_questions": [],
-      "twist_challenge": "再加一个小需求或换一个边界条件做破坏性改造"
-    },
-    {
-      "mode": "arch_critique",
-      "title": "反推设计与挑刺（先合上代码构思）",
-      "language": "python",
-      "scenario": "工程模拟模块",
-      "why_hand_code": "把被动读大段代码变为架构权衡训练",
-      "scaffold_code": "较完整的参考实现（60-120行）",
-      "test_code": "",
-      "solution_code": "",
-      "hints": [],
-      "hidden_bugs": [],
-      "design_prompt": "展开代码前先思考：数据怎么流转、模块边界怎么划、异常怎么回滚？",
-      "critique_questions": ["为什么这里选 A 而不选 B？", "并发量翻十倍时哪一行会先崩？", "上游返回脏数据时哪里最脆弱？"],
-      "twist_challenge": ""
-    }
-  ],
   "key_concepts": [
     {"term": "中文术语", "english_term": "English Term", "definition": "清晰可复习的简洁定义"}
   ],
@@ -358,7 +309,7 @@ async def generate_module_pass1(
         f"{transcript_text}\n\n"
         "请你结合上述原稿与附带的备课参考画面（忽略主持人镜头，重点吸收PPT/代码/图表/公式），"
         "按照费曼式直观教学法重新创作本节互动精讲 JSON 对象。"
-        "务必包含至少 2 个中文 `tt-figure` 图解/分步动画（至少 1 个 `stepper`）、至少 1 条概念配图 `illustrations` 描述（必需，用于生图模型自动绘制插画）、以及 3 个遵循「AI 搭舞台、核心 20-50 行亲手练」原则的 `practice_labs`（fill_core / bug_hunt / arch_critique 各 1 个）。保持零原视频截图、零时间标记、零翻译腔。"
+        "务必包含至少 2 个中文 `tt-figure` 图解/分步动画（至少 1 个 `stepper`）、以及至少 1 条概念配图 `illustrations` 描述（必需，用于生图模型自动绘制插画）。保持零原视频截图、零时间标记、零翻译腔；不需要生成 `practice_labs`（学习者可在右侧实战练手台按需一键生成）。"
     )
 
     data = await llm.chat_json(
