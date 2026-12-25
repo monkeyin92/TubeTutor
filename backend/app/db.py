@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from pydantic import BaseModel
+
 from app.schemas import (
     AuditOmission,
     ChapterInfo,
@@ -343,7 +345,7 @@ class Database:
                 assignments.append("chapters_json = ?")
                 values.append(
                     json.dumps(
-                        [c.model_dump() if isinstance(c, ChapterInfo) else c for c in value],
+                        [c.model_dump() if isinstance(c, BaseModel) else c for c in value],
                         ensure_ascii=False,
                     )
                 )
@@ -351,13 +353,14 @@ class Database:
                 assignments.append("glossary_json = ?")
                 values.append(
                     json.dumps(
-                        [g.model_dump() if isinstance(g, GlossaryEntry) else g for g in value],
+                        [g.model_dump() if isinstance(g, BaseModel) else g for g in value],
                         ensure_ascii=False,
                     )
                 )
             elif key in ("knowledge_map",):
                 assignments.append("knowledge_map_json = ?")
-                values.append(json.dumps(value if isinstance(value, dict) else {}, ensure_ascii=False))
+                km_payload = value.model_dump() if isinstance(value, BaseModel) else (value if isinstance(value, dict) else {})
+                values.append(json.dumps(km_payload, ensure_ascii=False))
             elif key in ("has_zh_subtitles", "auto_cleanup_video", "raw_video_exists"):
                 assignments.append(f"{key} = ?")
                 values.append(1 if value else 0)
@@ -757,9 +760,7 @@ class Database:
             if key in json_map:
                 assignments.append(f"{json_map[key]} = ?")
                 normalized = [
-                    item.model_dump()
-                    if isinstance(item, (TranscriptSegment, AuditOmission, KeyConcept, QuizItem))
-                    else item
+                    item.model_dump() if isinstance(item, BaseModel) else item
                     for item in value
                 ]
                 values.append(json.dumps(normalized, ensure_ascii=False))

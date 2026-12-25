@@ -333,3 +333,44 @@ def test_practice_endpoints_and_persistence(tmp_path: Path) -> None:
     assert lst.status_code == 200
     assert len(lst.json()) == 1
     assert lst.json()[0]["score"] == 92
+
+
+def test_update_module_serializes_raw_practice_lab_models(tmp_path: Path) -> None:
+    from app.schemas import HiddenBug, PracticeLab
+
+    db = Database(tmp_path / "test_ser.db")
+    cid = "sertest-123456"
+    db.create_course(
+        course_id=cid,
+        youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        youtube_id="dQw4w9WgXcQ",
+        title="序列化回归测试",
+    )
+    mods = db.upsert_modules(
+        cid,
+        [{"module_index": 0, "title": "测试小节", "start_sec": 0.0, "end_sec": 60.0, "segments": [], "frame_filenames": []}],
+    )
+    mid = mods[0]["id"]
+    db.update_module(
+        mid,
+        practice_labs=[
+            PracticeLab(
+                mode="bug_hunt",
+                title="排查边界缺陷",
+                language="python",
+                scaffold_code="def f(x):\n    return 1 / x\n",
+                hidden_bugs=[
+                    HiddenBug(
+                        symptom="x=0 报错",
+                        root_cause="未检查零值",
+                        fix_explanation="添加 x == 0 分支保护",
+                    )
+                ],
+            )
+        ],
+    )
+    saved = db.get_module(cid, mid)
+    assert saved is not None
+    assert len(saved["practice_labs"]) == 1
+    assert saved["practice_labs"][0]["mode"] == "bug_hunt"
+    assert saved["practice_labs"][0]["hidden_bugs"][0]["symptom"] == "x=0 报错"
