@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" width="84" height="84" alt="TubeTutor Logo" />
+<img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/logo.svg" width="84" height="84" alt="TubeTutor Logo" />
 
 # TubeTutor
 
@@ -26,7 +26,7 @@
   <a href="#-路线图">路线图</a>
 </p>
 
-<img src="docs/assets/demo-preview.gif" alt="TubeTutor 演示动图 — 粘贴链接，把视频变成互动精讲课本" width="100%" />
+<img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/demo-preview.gif" alt="TubeTutor 演示动图 — 粘贴链接，把视频变成互动精讲课本" width="100%" />
 
 <sub>▶ 完整 1080p 宣传片（58 秒，含本地 Qwen3-TTS 旁白与背景配乐）：<a href="promo/tubetutor-promo.mp4"><code>promo/tubetutor-promo.mp4</code></a> · <a href="docs/assets/promo-poster.png">查看封面</a></sub>
 
@@ -64,8 +64,8 @@
 ## 界面预览
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/home-dark.png" />
-  <img src="docs/assets/home-light.png" alt="TubeTutor 首页 — 随 GitHub 亮暗主题自动切换" width="100%" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/home-dark.png" />
+  <img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/home-light.png" alt="TubeTutor 首页 — 随 GitHub 亮暗主题自动切换" width="100%" />
 </picture>
 
 <div align="center"><sub>课程库首页 — 随 GitHub 亮色 / 深色主题自动切换预览。</sub></div>
@@ -74,11 +74,11 @@
 
 | 三栏互动精读工作台 &amp; AI 私教 | 三模式编码实战练手台 |
 | :---: | :---: |
-| <img src="docs/assets/workbench-lecture.png" alt="TubeTutor 三栏精读工作台" width="100%" /> | <img src="docs/assets/workbench-practice.png" alt="TubeTutor 三模式实战练手台" width="100%" /> |
+| <img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/workbench-lecture.png" alt="TubeTutor 三栏精读工作台" width="100%" /> | <img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/workbench-practice.png" alt="TubeTutor 三模式实战练手台" width="100%" /> |
 
 | 可视化模型中心与本地自动发现 | 1080p 宣传片（Qwen3-TTS 配音） |
 | :---: | :---: |
-| <img src="docs/assets/settings-models.png" alt="TubeTutor 模型与设置中心" width="100%" /> | <a href="promo/tubetutor-promo.mp4"><img src="docs/assets/promo-poster.png" alt="TubeTutor 1080p 宣传片封面" width="100%" /></a> |
+| <img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/settings-models.png" alt="TubeTutor 模型与设置中心" width="100%" /> | <a href="promo/tubetutor-promo.mp4"><img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/promo-poster.png" alt="TubeTutor 1080p 宣传片封面" width="100%" /></a> |
 
 ---
 

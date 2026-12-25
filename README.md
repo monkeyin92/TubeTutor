@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" width="84" height="84" alt="TubeTutor Logo" />
+<img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/logo.svg" width="84" height="84" alt="TubeTutor Logo" />
 
 # TubeTutor
 
@@ -26,7 +26,7 @@
   <a href="#-roadmap">Roadmap</a>
 </p>
 
-<img src="docs/assets/demo-preview.gif" alt="TubeTutor Demo — Paste a video or playlist link, study an interactive monograph" width="100%" />
+<img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/demo-preview.gif" alt="TubeTutor Demo — Paste a video or playlist link, study an interactive monograph" width="100%" />
 
 <sub>▶ Watch the full 1080p promo video (58s, local Qwen3-TTS voiceover &amp; music): <a href="promo/tubetutor-promo.mp4"><code>promo/tubetutor-promo.mp4</code></a> · <a href="docs/assets/promo-poster.png">Poster preview</a></sub>
 
@@ -64,8 +64,8 @@ Most "AI video summarizers" compress a 90-minute lecture into 10 forgettable bul
 ## Interface Preview
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/home-dark.png" />
-  <img src="docs/assets/home-light.png" alt="TubeTutor Home — Adapts automatically to GitHub Light and Dark mode" width="100%" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/home-dark.png" />
+  <img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/home-light.png" alt="TubeTutor Home — Adapts automatically to GitHub Light and Dark mode" width="100%" />
 </picture>
 
 <div align="center"><sub>Home Library — automatically switches between Light &amp; Dark preview with your GitHub theme.</sub></div>
@@ -74,11 +74,11 @@ Most "AI video summarizers" compress a 90-minute lecture into 10 forgettable bul
 
 | Three-Pane Interactive Workbench &amp; AI Tutor | Three-Mode Coding Practice Lab |
 | :---: | :---: |
-| <img src="docs/assets/workbench-lecture.png" alt="TubeTutor Interactive Lecture Workbench" width="100%" /> | <img src="docs/assets/workbench-practice.png" alt="TubeTutor Coding Practice Lab" width="100%" /> |
+| <img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/workbench-lecture.png" alt="TubeTutor Interactive Lecture Workbench" width="100%" /> | <img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/workbench-practice.png" alt="TubeTutor Coding Practice Lab" width="100%" /> |
 
 | Visual Model Hub &amp; Local Auto-Discovery | 1080p Promo Video (Qwen3-TTS Voiceover) |
 | :---: | :---: |
-| <img src="docs/assets/settings-models.png" alt="TubeTutor Settings and Model Discovery Hub" width="100%" /> | <a href="promo/tubetutor-promo.mp4"><img src="docs/assets/promo-poster.png" alt="TubeTutor 1080p Promo Poster" width="100%" /></a> |
+| <img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/settings-models.png" alt="TubeTutor Settings and Model Discovery Hub" width="100%" /> | <a href="promo/tubetutor-promo.mp4"><img src="https://cdn.jsdelivr.net/gh/monkeyin92/TubeTutor@main/docs/assets/promo-poster.png" alt="TubeTutor 1080p Promo Poster" width="100%" /></a> |
 
 ---
 
