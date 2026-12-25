@@ -7,6 +7,7 @@ import base64
 import logging
 import os
 import re
+import signal
 import tempfile
 import uuid
 from pathlib import Path
@@ -105,6 +106,7 @@ class ImageService:
             stderr=asyncio.subprocess.PIPE,
             cwd=str(cwd) if cwd else None,
             env=os.environ.copy(),
+            start_new_session=(os.name == "posix"),
         )
         try:
             stdout_b, stderr_b = await asyncio.wait_for(
@@ -112,14 +114,33 @@ class ImageService:
                 timeout=timeout_sec,
             )
         except asyncio.TimeoutError as exc:
-            proc.kill()
+            self._terminate_process(proc)
             await proc.wait()
             raise ImageGenError(f"本地生图 CLI 超时（超过 {timeout_sec} 秒）") from exc
+        except asyncio.CancelledError:
+            self._terminate_process(proc)
+            await proc.wait()
+            raise
         return (
             proc.returncode or 0,
             stdout_b.decode("utf-8", errors="replace"),
             stderr_b.decode("utf-8", errors="replace"),
         )
+
+    @staticmethod
+    def _terminate_process(proc: asyncio.subprocess.Process) -> None:
+        if proc.returncode is not None:
+            return
+        try:
+            if os.name == "posix":
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            else:
+                proc.kill()
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                proc.kill()
+            except (ProcessLookupError, OSError):
+                pass
 
     async def _generate_via_codex(self, prompt: str, slot: SlotBinding) -> tuple[bytes, str]:
         rc = self.settings_manager.get_runtime()
@@ -144,6 +165,14 @@ class ImageService:
                 "--skip-git-repo-check",
                 "--sandbox",
                 "workspace-write",
+                "--ephemeral",
+                "--no-subagents",
+                "--ignore-user-config",
+                "--ignore-rules",
+                "--color",
+                "never",
+                "-c",
+                'approval_policy="never"',
                 "-C",
                 str(tmp_dir),
                 "-o",

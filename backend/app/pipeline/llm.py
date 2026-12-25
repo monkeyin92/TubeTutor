@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import tempfile
 import time
 from collections.abc import AsyncIterator
@@ -318,6 +319,9 @@ class LLMClient:
         self.settings_manager = settings_manager
         self._openai_clients: dict[tuple[str, str, int], AsyncOpenAI] = {}
         self._json_mode_supported: dict[str, bool] = {}
+        self._cli_semaphore = asyncio.Semaphore(
+            max(1, min(3, settings.max_concurrent_modules if settings else 2))
+        )
 
     def _resolve_binding(
         self,
@@ -442,6 +446,25 @@ class LLMClient:
             )
         return self._openai_clients[cache_key]
 
+    @staticmethod
+    async def _terminate_process(proc: asyncio.subprocess.Process) -> None:
+        if proc.returncode is not None:
+            return
+        try:
+            if os.name == "posix":
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            else:
+                proc.kill()
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                proc.kill()
+            except (ProcessLookupError, OSError):
+                pass
+        try:
+            await proc.wait()
+        except Exception:
+            pass
+
     async def _run_subprocess(
         self,
         cmd: list[str],
@@ -459,6 +482,7 @@ class LLMClient:
             stderr=asyncio.subprocess.PIPE,
             cwd=str(cwd) if cwd else None,
             env=env,
+            start_new_session=(os.name == "posix"),
         )
         try:
             stdout_b, stderr_b = await asyncio.wait_for(
@@ -466,9 +490,11 @@ class LLMClient:
                 timeout=timeout,
             )
         except asyncio.TimeoutError as exc:
-            proc.kill()
-            await proc.wait()
+            await self._terminate_process(proc)
             raise LLMError(f"本地 CLI 调用超时（超过 {timeout} 秒）：{cmd[0]}") from exc
+        except asyncio.CancelledError:
+            await self._terminate_process(proc)
+            raise
         return (
             proc.returncode or 0,
             stdout_b.decode("utf-8", errors="replace"),
@@ -559,35 +585,70 @@ class LLMClient:
             labels = [(image_items[idx][0], img_path) for idx, img_path in enumerate(prepared_imgs)]
             combined = _build_combined_prompt(system_prompt, user_text, labels, expect_json=expect_json)
 
-            cmd = [
-                bin_path,
-                "exec",
-                "--skip-git-repo-check",
-                "--sandbox",
-                "read-only",
-                "-o",
-                str(out_file),
-            ]
             cleaned_model = _clean_model_name(model)
-            if cleaned_model:
-                cmd.extend(["-m", cleaned_model])
             cleaned_extra = _split_extra_args(extra_args)
-            if reasoning_effort and "model_reasoning_effort" not in extra_args:
-                cmd.extend(["-c", f"model_reasoning_effort={reasoning_effort}"])
-            for img_path in prepared_imgs:
-                cmd.extend(["-i", str(img_path)])
-            cmd.extend(cleaned_extra)
-            cmd.append("-")
 
-            rc, stdout, stderr = await self._run_subprocess(
-                cmd, stdin_text=combined, cwd=tmp_dir, timeout_sec=timeout
-            )
-            result = out_file.read_text(encoding="utf-8", errors="replace").strip() if out_file.is_file() else ""
-            if not result:
-                result = stdout.strip()
-            if rc != 0 and not result:
-                raise LLMError(f"codex CLI 执行失败 (code {rc}): {stderr.strip()[:600] or stdout.strip()[:600]}")
-            return result
+            effort_attempts: list[str] = [reasoning_effort]
+            eff_low = (reasoning_effort or "").strip().lower()
+            if eff_low == "max":
+                effort_attempts.append("high")
+            elif eff_low == "xhigh":
+                effort_attempts.append("medium")
+
+            last_exc: LLMError | None = None
+            for attempt_idx, cur_effort in enumerate(effort_attempts):
+                if out_file.is_file():
+                    out_file.unlink(missing_ok=True)
+                cmd = [
+                    bin_path,
+                    "exec",
+                    "--skip-git-repo-check",
+                    "--sandbox",
+                    "read-only",
+                    "--ephemeral",
+                    "--no-subagents",
+                    "--ignore-user-config",
+                    "--ignore-rules",
+                    "--color",
+                    "never",
+                    "-c",
+                    'approval_policy="never"',
+                    "-o",
+                    str(out_file),
+                ]
+                if cleaned_model:
+                    cmd.extend(["-m", cleaned_model])
+                if cur_effort and "model_reasoning_effort" not in extra_args:
+                    cmd.extend(["-c", f"model_reasoning_effort={cur_effort}"])
+                for img_path in prepared_imgs:
+                    cmd.extend(["-i", str(img_path)])
+                cmd.extend(cleaned_extra)
+                cmd.append("-")
+
+                try:
+                    async with self._cli_semaphore:
+                        rc, stdout, stderr = await self._run_subprocess(
+                            cmd, stdin_text=combined, cwd=tmp_dir, timeout_sec=timeout
+                        )
+                    result = out_file.read_text(encoding="utf-8", errors="replace").strip() if out_file.is_file() else ""
+                    if not result:
+                        result = stdout.strip()
+                    if rc != 0 and not result:
+                        raise LLMError(f"codex CLI 执行失败 (code {rc}): {stderr.strip()[:600] or stdout.strip()[:600]}")
+                    return result
+                except LLMError as exc:
+                    last_exc = exc
+                    if "超时" in str(exc) and attempt_idx + 1 < len(effort_attempts):
+                        next_effort = effort_attempts[attempt_idx + 1]
+                        logger.warning(
+                            "codex CLI timed out at reasoning_effort=%s; retrying automatically with %s",
+                            cur_effort,
+                            next_effort,
+                        )
+                        continue
+                    raise
+
+            raise last_exc or LLMError("codex CLI 调用失败")
 
     async def _call_agy_cli(
         self,
@@ -645,7 +706,8 @@ class LLMClient:
                 cmd.extend(["--effort", reasoning_effort])
             cmd.extend(_split_extra_args(extra_args))
 
-            rc, stdout, stderr = await self._run_subprocess(cmd, cwd=tmp_dir, timeout_sec=timeout)
+            async with self._cli_semaphore:
+                rc, stdout, stderr = await self._run_subprocess(cmd, cwd=tmp_dir, timeout_sec=timeout)
             result = stdout.strip()
             if rc != 0 and not result:
                 raise LLMError(f"agy CLI 执行失败 (code {rc}): {stderr.strip()[:600]}")
@@ -689,9 +751,10 @@ class LLMClient:
                 cmd.extend(["--model", cleaned_model])
             cmd.extend(_split_extra_args(extra_args))
 
-            rc, stdout, stderr = await self._run_subprocess(
-                cmd, stdin_text=combined, cwd=tmp_dir, timeout_sec=timeout
-            )
+            async with self._cli_semaphore:
+                rc, stdout, stderr = await self._run_subprocess(
+                    cmd, stdin_text=combined, cwd=tmp_dir, timeout_sec=timeout
+                )
             result = stdout.strip()
             if rc != 0 and not result:
                 raise LLMError(f"claude CLI 执行失败 (code {rc}): {stderr.strip()[:600]}")

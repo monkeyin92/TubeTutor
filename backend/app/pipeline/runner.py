@@ -280,7 +280,34 @@ class PipelineManager:
                     update_course_progress=True,
                 )
 
-        await asyncio.gather(*[_process_one(m) for m in modules])
+        pause_exc: ImageConfigPauseError | None = None
+        tasks = [asyncio.create_task(_process_one(m)) for m in modules]
+        pending: set[asyncio.Task[None]] = set(tasks)
+        try:
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    try:
+                        task.result()
+                    except ImageConfigPauseError as exc:
+                        pause_exc = exc
+                        for p in pending:
+                            p.cancel()
+                        if pending:
+                            await asyncio.gather(*pending, return_exceptions=True)
+                        pending.clear()
+                        break
+                    except Exception as exc:
+                        # Single-module error is already persisted to DB; let siblings finish cleanly.
+                        logger.warning("Module task failed for course %s: %s", course_id, exc)
+                if pause_exc is not None:
+                    raise pause_exc
+        except asyncio.CancelledError:
+            for p in pending:
+                p.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            raise
 
         refreshed = self.db.list_modules(course_id)
         failed_mods = [m for m in refreshed if m["status"] == "failed"]
