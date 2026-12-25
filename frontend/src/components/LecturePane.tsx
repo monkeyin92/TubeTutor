@@ -40,6 +40,8 @@ interface LecturePaneProps {
   onJumpToTime: (seconds: number) => void;
   onPreviewImage: (src: string, caption: string) => void;
   onAskSelection: (text: string) => void;
+  restoreScroll?: { key: string; top: number } | null;
+  onScrollPositionChange?: (scrollTop: number, scrollPct: number) => void;
 }
 
 export function LecturePane({
@@ -56,6 +58,8 @@ export function LecturePane({
   onJumpToTime,
   onPreviewImage,
   onAskSelection,
+  restoreScroll = null,
+  onScrollPositionChange,
 }: LecturePaneProps) {
   const [glossaryQuery, setGlossaryQuery] = useState('');
   const [auditOpen, setAuditOpen] = useState(false);
@@ -63,20 +67,82 @@ export function LecturePane({
   const [scrollPct, setScrollPct] = useState(0);
   const [selectionBtn, setSelectionBtn] = useState<{ text: string; x: number; y: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const appliedRestoreKeyRef = useRef<string | null>(null);
+  const prevViewKeyRef = useRef<string | null>(null);
+  const userScrolledRef = useRef(false);
+  const programmaticScrollRef = useRef(false);
 
   useEffect(() => {
-    setAuditOpen(false);
-    setInfoOpen(false);
-    setSelectionBtn(null);
-    setScrollPct(0);
-    scrollRef.current?.scrollTo({ top: 0 });
-  }, [activeView, activeModule?.id]);
+    const currentKey = `${course.id}:${activeView}:${activeModule?.id ?? 'none'}`;
+    if (prevViewKeyRef.current !== currentKey) {
+      setAuditOpen(false);
+      setInfoOpen(false);
+      setSelectionBtn(null);
+    }
+
+    const timers: number[] = [];
+    let rafId: number | null = null;
+    let releaseRafId: number | null = null;
+    let cancelled = false;
+
+    if (
+      restoreScroll &&
+      restoreScroll.key === currentKey &&
+      restoreScroll.top > 0 &&
+      appliedRestoreKeyRef.current !== currentKey
+    ) {
+      prevViewKeyRef.current = currentKey;
+      userScrolledRef.current = false;
+
+      const applyTop = (markDone: boolean) => {
+        if (cancelled || userScrolledRef.current) return;
+        const el = scrollRef.current;
+        if (!el) return;
+        programmaticScrollRef.current = true;
+        el.scrollTop = restoreScroll.top;
+        const maxScroll = el.scrollHeight - el.clientHeight;
+        setScrollPct(maxScroll > 0 ? Math.min(100, Math.round((el.scrollTop / maxScroll) * 100)) : 0);
+        if (markDone) {
+          appliedRestoreKeyRef.current = currentKey;
+        }
+        if (releaseRafId !== null) window.cancelAnimationFrame(releaseRafId);
+        releaseRafId = window.requestAnimationFrame(() => {
+          programmaticScrollRef.current = false;
+        });
+      };
+
+      rafId = window.requestAnimationFrame(() => applyTop(false));
+      timers.push(window.setTimeout(() => applyTop(false), 180));
+      timers.push(window.setTimeout(() => applyTop(true), 450));
+    } else if (prevViewKeyRef.current !== currentKey) {
+      prevViewKeyRef.current = currentKey;
+      if (!restoreScroll) appliedRestoreKeyRef.current = null;
+      setScrollPct(0);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    } else if (!restoreScroll) {
+      appliedRestoreKeyRef.current = null;
+    }
+
+    return () => {
+      cancelled = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (releaseRafId !== null) window.cancelAnimationFrame(releaseRafId);
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [course.id, activeView, activeModule?.id, restoreScroll?.key, restoreScroll?.top]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    const scrollTop = Math.round(el.scrollTop);
     const maxScroll = el.scrollHeight - el.clientHeight;
-    setScrollPct(maxScroll > 0 ? Math.min(100, Math.round((el.scrollTop / maxScroll) * 100)) : 0);
+    const pct = maxScroll > 0 ? Math.min(100, Math.round((el.scrollTop / maxScroll) * 100)) : 0;
+    setScrollPct(pct);
+    if (!programmaticScrollRef.current) {
+      userScrolledRef.current = true;
+      appliedRestoreKeyRef.current = `${course.id}:${activeView}:${activeModule?.id ?? 'none'}`;
+      onScrollPositionChange?.(scrollTop, pct);
+    }
   };
 
   const filteredGlossary = useMemo(() => {

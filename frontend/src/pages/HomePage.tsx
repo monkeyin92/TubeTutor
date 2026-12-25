@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
+  Bookmark,
+  BookOpen,
   CheckCircle2,
   Clock,
   Download,
@@ -28,6 +30,15 @@ import type {
   PlaylistSummary,
 } from '../types/course';
 import { formatBytes, formatTime, isCourseActive } from '../utils/format';
+import {
+  formatPlaylistReadingLabel,
+  formatReadingPositionLabel,
+  getAllReadingRecords,
+  getLatestPlaylistReadingRecord,
+  removePlaylistReadingRecords,
+  removeReadingRecord,
+  type ReadingRecord,
+} from '../utils/readingHistory';
 
 interface HomePageProps {
   dark: boolean;
@@ -105,6 +116,20 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all');
+  const [readingMap, setReadingMap] = useState<Record<string, ReadingRecord>>(() =>
+    getAllReadingRecords()
+  );
+
+  useEffect(() => {
+    const syncReading = () => setReadingMap(getAllReadingRecords());
+    syncReading();
+    window.addEventListener('focus', syncReading);
+    window.addEventListener('storage', syncReading);
+    return () => {
+      window.removeEventListener('focus', syncReading);
+      window.removeEventListener('storage', syncReading);
+    };
+  }, []);
 
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches
@@ -298,6 +323,8 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
     if (!window.confirm(`确定要彻底删除课程《${course.title}》及其全部截图与笔记吗？`)) return;
     try {
       await api.deleteCourse(course.id);
+      removeReadingRecord(course.id);
+      setReadingMap(getAllReadingRecords());
       setCourses((prev) => prev.filter((c) => c.id !== course.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : '删除失败');
@@ -323,6 +350,8 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
     }
     try {
       await api.deletePlaylist(pl.id);
+      removePlaylistReadingRecords(pl.id);
+      setReadingMap(getAllReadingRecords());
       setPlaylists((prev) => prev.filter((p) => p.id !== pl.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : '删除课程列表失败');
@@ -1016,6 +1045,7 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
                               ? Math.round((pl.completed_videos / pl.total_videos) * 100)
                               : 0;
                           const canResume = pl.failed_videos > 0 || pl.paused_videos > 0;
+                          const lastRec = getLatestPlaylistReadingRecord(pl.id, readingMap);
                           return (
                             <article
                               key={pl.id}
@@ -1107,15 +1137,37 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
                                   </div>
                                 </div>
 
+                                {lastRec && (
+                                  <div
+                                    className="mt-3 flex items-center gap-1.5 truncate text-[12px] font-medium tabular-nums"
+                                    style={{ color: 'var(--accent)' }}
+                                  >
+                                    <Bookmark className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="truncate">
+                                      上次读到：{formatPlaylistReadingLabel(lastRec)}
+                                    </span>
+                                  </div>
+                                )}
+
                                 <div
                                   className="mt-5 flex items-center justify-between gap-2 border-t pt-3.5 text-[13px]"
                                   style={{ borderColor: 'var(--border)' }}
                                 >
-                                  <div className="flex items-center gap-3">
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    {lastRec && (
+                                      <Link
+                                        to={`/course/${lastRec.courseId}`}
+                                        className="inline-flex items-center gap-1 font-semibold hover:underline"
+                                        style={{ color: 'var(--accent)' }}
+                                      >
+                                        <BookOpen className="h-3.5 w-3.5" />
+                                        继续阅读
+                                      </Link>
+                                    )}
                                     <Link
                                       to={`/playlists/${pl.id}`}
-                                      className="font-semibold hover:underline"
-                                      style={{ color: 'var(--accent)' }}
+                                      className={lastRec ? 'font-medium hover:underline' : 'font-semibold hover:underline'}
+                                      style={{ color: lastRec ? 'var(--ink-secondary)' : 'var(--accent)' }}
                                     >
                                       进入列表
                                     </Link>
@@ -1127,7 +1179,7 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
                                         style={{ color: 'var(--ink-secondary)' }}
                                       >
                                         <RotateCcw className="h-3.5 w-3.5" />
-                                        继续
+                                        断点继续
                                       </button>
                                     )}
                                   </div>
@@ -1169,6 +1221,31 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
                           const active = isCourseActive(c.status);
                           const pausedImg = c.status === 'paused_image_config';
                           const failed = c.status === 'failed';
+                          const completed = c.status === 'completed';
+                          const rec = completed ? readingMap[c.id] || null : null;
+                          const canOpenCourse =
+                            completed || (!failed && !pausedImg && c.status !== 'queued') || c.completed_modules > 0;
+                          const thumbContent = (
+                            <>
+                              {c.thumbnail_url ? (
+                                <img
+                                  src={c.thumbnail_url}
+                                  alt={c.title}
+                                  loading="lazy"
+                                  className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+                                />
+                              ) : (
+                                <div className="flex h-full items-center justify-center">
+                                  <PlayCircle className="h-10 w-10" style={{ color: 'var(--ink-muted)' }} />
+                                </div>
+                              )}
+                              {c.duration_sec > 0 && (
+                                <span className="absolute bottom-2.5 right-2.5 rounded-md bg-slate-950/75 px-2 py-0.5 text-[12px] font-medium tabular-nums text-white backdrop-blur-sm">
+                                  {formatTime(c.duration_sec)}
+                                </span>
+                              )}
+                            </>
+                          );
 
                           return (
                             <article
@@ -1176,37 +1253,36 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
                               className="tt-card group flex flex-col overflow-hidden rounded-2xl border"
                               style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-sheet)' }}
                             >
-                              <Link
-                                to={`/course/${c.id}`}
-                                className="relative block aspect-video overflow-hidden bg-slate-900/5"
-                              >
-                                {c.thumbnail_url ? (
-                                  <img
-                                    src={c.thumbnail_url}
-                                    alt={c.title}
-                                    loading="lazy"
-                                    className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
-                                  />
-                                ) : (
-                                  <div className="flex h-full items-center justify-center">
-                                    <PlayCircle className="h-10 w-10" style={{ color: 'var(--ink-muted)' }} />
-                                  </div>
-                                )}
-                                {c.duration_sec > 0 && (
-                                  <span className="absolute bottom-2.5 right-2.5 rounded-md bg-slate-950/75 px-2 py-0.5 text-[12px] font-medium tabular-nums text-white backdrop-blur-sm">
-                                    {formatTime(c.duration_sec)}
-                                  </span>
-                                )}
-                              </Link>
-
-                              <div className="flex flex-1 flex-col p-5">
+                              {canOpenCourse ? (
                                 <Link
                                   to={`/course/${c.id}`}
-                                  className="line-clamp-2 font-serif text-[18px] font-semibold leading-[1.35] hover:underline"
-                                  style={{ color: 'var(--ink)' }}
+                                  className="relative block aspect-video overflow-hidden bg-slate-900/5"
                                 >
-                                  {c.title}
+                                  {thumbContent}
                                 </Link>
+                              ) : (
+                                <div className="relative block aspect-video overflow-hidden bg-slate-900/5">
+                                  {thumbContent}
+                                </div>
+                              )}
+
+                              <div className="flex flex-1 flex-col p-5">
+                                {canOpenCourse ? (
+                                  <Link
+                                    to={`/course/${c.id}`}
+                                    className="line-clamp-2 font-serif text-[18px] font-semibold leading-[1.35] hover:underline"
+                                    style={{ color: 'var(--ink)' }}
+                                  >
+                                    {c.title}
+                                  </Link>
+                                ) : (
+                                  <h3
+                                    className="line-clamp-2 font-serif text-[18px] font-semibold leading-[1.35]"
+                                    style={{ color: 'var(--ink)' }}
+                                  >
+                                    {c.title}
+                                  </h3>
+                                )}
                                 <div
                                   className="mt-2 flex items-center justify-between gap-2 text-[13px]"
                                   style={{ color: 'var(--ink-muted)' }}
@@ -1296,6 +1372,18 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
                                   </div>
                                 )}
 
+                                {rec && (
+                                  <div
+                                    className="mt-3 flex items-center gap-1.5 truncate text-[12px] font-medium tabular-nums"
+                                    style={{ color: 'var(--accent)' }}
+                                  >
+                                    <Bookmark className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="truncate">
+                                      上次读到：{formatReadingPositionLabel(rec)}
+                                    </span>
+                                  </div>
+                                )}
+
                                 <div
                                   className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t pt-3.5 text-[13px]"
                                   style={{ borderColor: 'var(--border)' }}
@@ -1316,10 +1404,11 @@ export function HomePage({ dark, onToggleTheme }: HomePageProps) {
                                       <>
                                         <Link
                                           to={`/course/${c.id}`}
-                                          className="font-semibold hover:underline"
+                                          className="inline-flex items-center gap-1 font-semibold hover:underline"
                                           style={{ color: 'var(--accent)' }}
                                         >
-                                          开始精读
+                                          {rec && <BookOpen className="h-3.5 w-3.5" />}
+                                          {rec ? '继续阅读' : '开始精读'}
                                         </Link>
                                         <button
                                           type="button"

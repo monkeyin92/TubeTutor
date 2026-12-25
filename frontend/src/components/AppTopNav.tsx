@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Settings } from 'lucide-react';
 import { HealthBadge } from './HealthBadge';
+import { GitHubLink } from './GitHubLink';
 import { ThemeToggle } from './ThemeToggle';
 import type { HealthStatus } from '../types/course';
 
@@ -94,6 +95,7 @@ export function AppTopNav({
             <Settings className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">模型与设置</span>
           </Link>
+          <GitHubLink variant="pill" />
           <ThemeToggle dark={dark} onToggle={onToggleTheme} />
         </nav>
       </div>

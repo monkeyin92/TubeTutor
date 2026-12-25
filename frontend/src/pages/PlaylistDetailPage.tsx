@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  Bookmark,
+  BookOpen,
   CheckCircle2,
   Clock,
   Download,
@@ -18,6 +20,15 @@ import { api, subscribeCourseEvents } from '../api/client';
 import { AppTopNav } from '../components/AppTopNav';
 import type { CourseSummary, HealthStatus, PlaylistDetail } from '../types/course';
 import { formatBytes, formatTime, isCourseActive } from '../utils/format';
+import {
+  formatPlaylistReadingLabel,
+  formatReadingPositionLabel,
+  getAllReadingRecords,
+  getLatestPlaylistReadingRecord,
+  removePlaylistReadingRecords,
+  removeReadingRecord,
+  type ReadingRecord,
+} from '../utils/readingHistory';
 
 interface PlaylistDetailPageProps {
   dark: boolean;
@@ -32,7 +43,21 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
   const [playlist, setPlaylist] = useState<PlaylistDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [readingMap, setReadingMap] = useState<Record<string, ReadingRecord>>(() =>
+    getAllReadingRecords()
+  );
   const sseMapRef = useRef<Record<string, () => void>>({});
+
+  useEffect(() => {
+    const syncReading = () => setReadingMap(getAllReadingRecords());
+    syncReading();
+    window.addEventListener('focus', syncReading);
+    window.addEventListener('storage', syncReading);
+    return () => {
+      window.removeEventListener('focus', syncReading);
+      window.removeEventListener('storage', syncReading);
+    };
+  }, []);
 
   const loadHealth = useCallback((next?: HealthStatus) => {
     if (next) {
@@ -149,6 +174,8 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
     if (!window.confirm(`确定要从列表中移除并删除《${course.title}》吗？`)) return;
     try {
       await api.deleteCourse(course.id);
+      removeReadingRecord(course.id);
+      setReadingMap(getAllReadingRecords());
       void loadPlaylist();
     } catch (err) {
       setError(err instanceof Error ? err.message : '删除剧集失败');
@@ -166,6 +193,7 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
     }
     try {
       await api.deletePlaylist(playlistId);
+      removePlaylistReadingRecords(playlistId);
       navigate('/');
     } catch (err) {
       setError(err instanceof Error ? err.message : '删除列表失败');
@@ -227,6 +255,12 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
       ? Math.round((playlist.learned_modules / playlist.total_modules) * 100)
       : 0;
   const canResumeAll = playlist.failed_videos > 0 || playlist.paused_videos > 0;
+  const rawLatestRec = getLatestPlaylistReadingRecord(playlist.id, readingMap);
+  const latestRec =
+    rawLatestRec &&
+    playlist.courses.some((c) => c.id === rawLatestRec.courseId && c.status === 'completed')
+      ? rawLatestRec
+      : null;
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: 'var(--bg-canvas)' }}>
@@ -340,12 +374,31 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
+                {latestRec && (
+                  <Link
+                    to={`/course/${latestRec.courseId}`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium text-white"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>继续阅读 · {formatPlaylistReadingLabel(latestRec)}</span>
+                  </Link>
+                )}
                 {canResumeAll && (
                   <button
                     type="button"
                     onClick={() => void handleResumeAll()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium text-white"
-                    style={{ backgroundColor: 'var(--accent)' }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium"
+                    style={
+                      latestRec
+                        ? {
+                            borderWidth: 1,
+                            borderColor: 'var(--accent)',
+                            backgroundColor: 'var(--accent-soft)',
+                            color: 'var(--accent)',
+                          }
+                        : { backgroundColor: 'var(--accent)', color: '#fff' }
+                    }
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>全部断点继续</span>
@@ -452,6 +505,29 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
               const failed = c.status === 'failed';
               const completed = c.status === 'completed';
               const epNo = c.playlist_index || idx + 1;
+              const rec = completed ? readingMap[c.id] || null : null;
+              const canOpenCourse = completed || (!failed && !pausedImg && !queued && c.completed_modules > 0) || c.completed_modules > 0;
+              const thumbContent = (
+                <>
+                  {c.thumbnail_url ? (
+                    <img
+                      src={c.thumbnail_url}
+                      alt={c.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center">
+                      <PlayCircle className="h-6 w-6 text-white/60" />
+                    </div>
+                  )}
+                  {c.duration_sec > 0 && (
+                    <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 py-0.5 font-mono text-[10px] text-white tabular-nums">
+                      {formatTime(c.duration_sec)}
+                    </span>
+                  )}
+                </>
+              );
 
               return (
                 <div
@@ -467,37 +543,36 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
                       {String(epNo).padStart(2, '0')}
                     </span>
 
-                    <Link
-                      to={`/course/${c.id}`}
-                      className="relative h-16 w-28 shrink-0 overflow-hidden rounded-md bg-black/5"
-                    >
-                      {c.thumbnail_url ? (
-                        <img
-                          src={c.thumbnail_url}
-                          alt={c.title}
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center">
-                          <PlayCircle className="h-6 w-6 text-white/60" />
-                        </div>
-                      )}
-                      {c.duration_sec > 0 && (
-                        <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1 py-0.5 font-mono text-[10px] text-white tabular-nums">
-                          {formatTime(c.duration_sec)}
-                        </span>
-                      )}
-                    </Link>
-
-                    <div className="min-w-0 flex-1">
+                    {canOpenCourse ? (
                       <Link
                         to={`/course/${c.id}`}
-                        className="line-clamp-1 font-serif text-[16px] font-semibold hover:underline"
-                        style={{ color: 'var(--ink)' }}
+                        className="relative h-16 w-28 shrink-0 overflow-hidden rounded-md bg-black/5"
                       >
-                        {c.title}
+                        {thumbContent}
                       </Link>
+                    ) : (
+                      <div className="relative h-16 w-28 shrink-0 overflow-hidden rounded-md bg-black/5">
+                        {thumbContent}
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      {canOpenCourse ? (
+                        <Link
+                          to={`/course/${c.id}`}
+                          className="line-clamp-1 font-serif text-[16px] font-semibold hover:underline"
+                          style={{ color: 'var(--ink)' }}
+                        >
+                          {c.title}
+                        </Link>
+                      ) : (
+                        <span
+                          className="line-clamp-1 font-serif text-[16px] font-semibold"
+                          style={{ color: 'var(--ink)' }}
+                        >
+                          {c.title}
+                        </span>
+                      )}
 
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                         {completed ? (
@@ -532,6 +607,16 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
                             已学 {c.learned_modules}/{c.total_modules} 节
                           </span>
                         )}
+
+                        {rec && (
+                          <span
+                            className="inline-flex items-center gap-1 font-medium tabular-nums"
+                            style={{ color: 'var(--accent)' }}
+                          >
+                            <Bookmark className="h-3 w-3" />
+                            上次读到：{formatReadingPositionLabel(rec)}
+                          </span>
+                        )}
                       </div>
 
                       {active && !queued && (
@@ -561,17 +646,20 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
                   </div>
 
                   <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:justify-end">
-                    <Link
-                      to={`/course/${c.id}`}
-                      className="inline-flex h-8 items-center rounded-md border px-3 text-xs font-medium"
-                      style={{
-                        borderColor: completed ? 'var(--accent)' : 'var(--border-strong)',
-                        backgroundColor: completed ? 'var(--accent-soft)' : 'var(--bg-elevated)',
-                        color: completed ? 'var(--accent)' : 'var(--ink-secondary)',
-                      }}
-                    >
-                      进入学习
-                    </Link>
+                    {completed && (
+                      <Link
+                        to={`/course/${c.id}`}
+                        className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium"
+                        style={{
+                          borderColor: 'var(--accent)',
+                          backgroundColor: rec ? 'var(--accent)' : 'var(--accent-soft)',
+                          color: rec ? '#fff' : 'var(--accent)',
+                        }}
+                      >
+                        {rec && <BookOpen className="h-3.5 w-3.5" />}
+                        <span>{rec ? '继续阅读' : '进入学习'}</span>
+                      </Link>
+                    )}
 
                     {(failed || pausedImg) && (
                       <button
@@ -585,7 +673,7 @@ export function PlaylistDetailPage({ dark, onToggleTheme }: PlaylistDetailPagePr
                         }}
                       >
                         <RotateCcw className="h-3 w-3" />
-                        继续
+                        断点继续
                       </button>
                     )}
 

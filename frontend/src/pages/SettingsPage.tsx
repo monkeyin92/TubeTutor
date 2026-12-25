@@ -19,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { GitHubLink } from '../components/GitHubLink';
 import { ModelCombobox, type ComboboxOption } from '../components/ModelCombobox';
 import { ThemeToggle } from '../components/ThemeToggle';
 import type {
@@ -418,6 +419,7 @@ export function SettingsPage({ dark, onToggleTheme }: SettingsPageProps) {
                 {toast.text}
               </span>
             )}
+            <GitHubLink variant="icon" className="hidden sm:inline-flex" />
             <ThemeToggle dark={dark} onToggle={onToggleTheme} />
             <button
               type="button"
