@@ -620,12 +620,16 @@ class LLMClient:
 
             effort_attempts: list[str] = [reasoning_effort]
             eff_low = (reasoning_effort or "").strip().lower()
-            if eff_low == "max":
+            if eff_low in ("max", "ultra", "persistent"):
                 effort_attempts.append("high")
-            elif eff_low == "xhigh":
+            elif eff_low in ("xhigh", "high"):
                 effort_attempts.append("medium")
-            elif eff_low == "high":
-                effort_attempts.append("medium")
+            elif eff_low == "medium":
+                effort_attempts.append("low")
+            elif eff_low == "low":
+                effort_attempts.append("low")
+            elif not eff_low:
+                effort_attempts.append("low")
 
             last_exc: LLMError | None = None
             for attempt_idx, cur_effort in enumerate(effort_attempts):
@@ -852,11 +856,17 @@ class LLMClient:
         json_mode: bool = False,
         history: list[dict[str, str]] | None = None,
         binding_override: SlotBinding | None = None,
+        reasoning_effort_override: str | None = None,
     ) -> str:
         info = self._resolve_binding(stage, binding_override)
         kind = info["kind"]
         model = str(info.get("model") or "")
         imgs = image_items or []
+        effective_effort = (
+            reasoning_effort_override.strip()
+            if reasoning_effort_override is not None
+            else str(info.get("reasoning_effort") or "")
+        )
 
         if kind == "openai":
             messages: list[dict[str, Any]] = []
@@ -901,7 +911,7 @@ class LLMClient:
             return await self._call_codex_cli(
                 bin_path=info.get("bin"),
                 model=model,
-                reasoning_effort=str(info.get("reasoning_effort") or ""),
+                reasoning_effort=effective_effort,
                 extra_args=str(info.get("extra_args") or ""),
                 timeout=int(info.get("timeout") or 240),
                 system_prompt=system_prompt,
@@ -913,7 +923,7 @@ class LLMClient:
             return await self._call_agy_cli(
                 bin_path=info.get("bin"),
                 model=model,
-                reasoning_effort=str(info.get("reasoning_effort") or ""),
+                reasoning_effort=effective_effort,
                 extra_args=str(info.get("extra_args") or ""),
                 timeout=int(info.get("timeout") or 240),
                 system_prompt=system_prompt,
@@ -952,6 +962,7 @@ class LLMClient:
         image_items: list[tuple[str, Path]] | None = None,
         stage: LLMStage = "lecture",
         temperature: float = 0.2,
+        reasoning_effort_override: str | None = None,
     ) -> dict[str, Any]:
         raw = await self.chat_text(
             system_prompt=system_prompt,
@@ -960,6 +971,7 @@ class LLMClient:
             stage=stage,
             temperature=temperature,
             json_mode=True,
+            reasoning_effort_override=reasoning_effort_override,
         )
         try:
             return parse_llm_json(raw)
@@ -978,6 +990,7 @@ class LLMClient:
                 stage="audit",
                 temperature=0.0,
                 json_mode=True,
+                reasoning_effort_override="low",
             )
             return parse_llm_json(repaired_raw)
 

@@ -275,3 +275,148 @@ async def test_run_single_module_parallelizes_illustrations_and_audit(tmp_path: 
     assert "审计补充" in final_mod["lecture_markdown"]
     assert "illus_demo.png" in final_mod["lecture_markdown"]
     assert "illus_demo.png" in final_mod["pass1_markdown"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("initial_effort,expected_retry", [("medium", "low"), ("low", "low"), ("", "low")])
+async def test_codex_cli_steps_down_medium_to_low_and_retries_low_on_timeout(
+    initial_effort: str,
+    expected_retry: str,
+) -> None:
+    settings = Settings(llm_provider="codex", max_concurrent_modules=2)
+    client = LLMClient(settings=settings)
+    recorded_cmds: list[list[str]] = []
+
+    async def fake_run(cmd, *, stdin_text=None, cwd=None, timeout_sec=None):
+        recorded_cmds.append(list(cmd))
+        if len(recorded_cmds) == 1:
+            raise LLMError(f"本地 CLI 调用超时（超过 {timeout_sec} 秒）：{cmd[0]}")
+        out_idx = cmd.index("-o") + 1
+        Path(cmd[out_idx]).write_text('{"ok": true}', encoding="utf-8")
+        return 0, "", ""
+
+    with patch.object(client, "_run_subprocess", side_effect=fake_run):
+        res = await client._call_codex_cli(
+            bin_path="/usr/local/bin/codex",
+            model="gpt-6.3-astra",
+            reasoning_effort=initial_effort,
+            extra_args="",
+            timeout=60,
+            system_prompt="sys",
+            user_text="hello",
+            image_items=[],
+            expect_json=True,
+        )
+
+    assert res == '{"ok": true}'
+    assert len(recorded_cmds) == 2
+    if initial_effort:
+        assert f"model_reasoning_effort={initial_effort}" in recorded_cmds[0]
+    else:
+        assert not any(arg.startswith("model_reasoning_effort=") for arg in recorded_cmds[0])
+    assert f"model_reasoning_effort={expected_retry}" in recorded_cmds[1]
+
+
+@pytest.mark.asyncio
+async def test_pass3_uses_compact_prompt_and_low_reasoning_effort() -> None:
+    from app.pipeline.generator import generate_course_pass3
+
+    modules = [
+        {
+            "module_index": i,
+            "title": f"第 {i + 1} 节：智能体系统设计与实践模块标题",
+            "tldr_hook": "这是一段用于测试截断长度的开场导读钩子说明内容。" * 6,
+            "key_concepts": [
+                {
+                    "term": f"核心概念{i}_{j}",
+                    "english_term": f"Core Concept {i}-{j}",
+                    "definition": "这是一段很长的详细概念定义文本用于模拟大型讲座中的冗长词条描述。" * 5,
+                }
+                for j in range(12)
+            ],
+        }
+        for i in range(15)
+    ]
+
+    captured: dict[str, object] = {}
+
+    async def fake_chat_json(**kwargs):
+        captured.update(kwargs)
+        return {
+            "overview_markdown": "## 导读\n\n课程主线清晰。",
+            "knowledge_map": {
+                "title": "全课知识脉络",
+                "groups": [
+                    {
+                        "name": "阶段 1",
+                        "nodes": [{"title": "入口", "summary": "概要", "module_index": 0}],
+                    }
+                ],
+            },
+            "glossary": [
+                {
+                    "term": "智能体",
+                    "english_term": "Agent",
+                    "definition": "可感知并行动的系统",
+                    "module_ids": [0, 1],
+                }
+            ],
+        }
+
+    settings = Settings(llm_provider="codex")
+    llm = LLMClient(settings=settings)
+    with patch.object(llm, "chat_json", side_effect=fake_chat_json):
+        result = await generate_course_pass3(
+            llm=llm,
+            course={"title": "Stanford CS329Z Lecture 1"},
+            modules=modules,
+        )
+
+    assert captured["stage"] == "audit"
+    assert captured["reasoning_effort_override"] == "low"
+    user_text = str(captured["user_text"])
+    assert len(user_text) < 10000
+    assert "核心概念0_4" in user_text
+    assert "核心概念0_5" not in user_text
+    assert "…" in user_text
+    assert result["overview_markdown"]
+    assert result["knowledge_map"]["groups"]
+    assert len(result["glossary"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_image_gen_codex_retries_at_low_on_timeout(tmp_path: Path) -> None:
+    from app.pipeline.image_gen import ImageGenError
+    from app.schemas import SlotBinding
+
+    settings = Settings(data_dir=str(tmp_path / "data"), llm_provider="codex")
+    settings.ensure_dirs()
+    db = Database(settings.db_path)
+    mgr = SettingsManager(db, settings)
+    img_svc = ImageService(mgr)
+    recorded_cmds: list[list[str]] = []
+
+    async def fake_run_cli(cmd, *, stdin_text=None, cwd=None, timeout_sec=180):
+        from PIL import Image
+
+        recorded_cmds.append(list(cmd))
+        if len(recorded_cmds) == 1:
+            raise ImageGenError(f"本地生图 CLI 超时（超过 {timeout_sec} 秒）")
+        target = Path(cwd) / "generated.png"
+        Image.new("RGB", (64, 64), (20, 72, 168)).save(target, format="PNG")
+        out_idx = cmd.index("-o") + 1
+        Path(cmd[out_idx]).write_text(str(target), encoding="utf-8")
+        return 0, str(target), ""
+
+    slot = SlotBinding(source="local_codex", model="gpt-6.3-astra", reasoning_effort="medium", enabled=True)
+    with (
+        patch("app.pipeline.image_gen.resolve_cli_binary", return_value="/usr/local/bin/codex"),
+        patch.object(img_svc, "_run_cli", side_effect=fake_run_cli),
+    ):
+        data, mime = await img_svc._generate_via_codex("a clean diagram", slot)
+
+    assert len(recorded_cmds) == 2
+    assert "model_reasoning_effort=medium" in recorded_cmds[0]
+    assert "model_reasoning_effort=low" in recorded_cmds[1]
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    assert mime == "image/png"

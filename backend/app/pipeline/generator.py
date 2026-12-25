@@ -463,13 +463,13 @@ async def audit_module_pass2(
 
 
 PASS3_SYSTEM_PROMPT = """你是一位课程总编。请基于一门课程各小节的标题与核心概念，输出：
-1. **全局课程导读 Markdown**（不要放 Mermaid！我们会在页面顶部单独用交互式知识地图渲染！导读用通俗迷人的语言讲清核心问题、先修知识、学习路线与学完收获）；
-2. **结构化交互知识地图 `knowledge_map`**（分成 2～4 个学习阶段，每个节点关联对应 `module_index`）；
-3. **去重后的全局双语术语词典 `glossary`**。
+1. **全局课程导读 Markdown**（400～750 字！不要放 Mermaid！我们会在页面顶部单独用交互式知识地图渲染！导读用通俗迷人的语言讲清核心问题、先修知识、学习路线与学完收获）；
+2. **结构化交互知识地图 `knowledge_map`**（分成 2～4 个学习阶段、共 6～12 个核心节点，覆盖全课主线，每个节点关联对应 `module_index`）；
+3. **精选 18～30 个最核心、去重后的全局双语术语词典 `glossary`**（聚焦全课主干概念，不必罗列细碎词条，每条定义控制在 1～2 句内）。
 
 仅输出严格 JSON 对象：
 {
-  "overview_markdown": "纯净清晰的课程导读 Markdown（严禁时间标记、严禁 Mermaid、严禁翻译腔）",
+  "overview_markdown": "400～750 字纯净清晰的课程导读 Markdown（严禁时间标记、严禁 Mermaid、严禁翻译腔）",
   "knowledge_map": {
     "title": "全课知识脉络",
     "groups": [
@@ -485,7 +485,7 @@ PASS3_SYSTEM_PROMPT = """你是一位课程总编。请基于一门课程各小�
     {
       "term": "中文术语",
       "english_term": "English Term",
-      "definition": "通俗精准的定义",
+      "definition": "1～2 句通俗精准的定义",
       "module_ids": [0, 2]
     }
   ]
@@ -498,15 +498,28 @@ async def generate_course_pass3(
     course: dict[str, Any],
     modules: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    max_per_mod = 5 if len(modules) > 10 else 8
     outline_lines: list[str] = []
     for mod in modules:
         idx = int(mod["module_index"])
+        hook = str(mod.get("tldr_hook") or "").strip()
+        if len(hook) > 90:
+            hook = hook[:90].rstrip() + "…"
         concepts = mod.get("key_concepts") or []
-        c_str = "; ".join(
-            f"{c.get('term', '')}({c.get('english_term', '')}): {c.get('definition', '')}"
-            for c in concepts[:12]
-        )
-        outline_lines.append(f"- [module_index={idx}] {mod['title']}\n  核心概念：{c_str or '无'}")
+        parts: list[str] = []
+        for c in concepts[:max_per_mod]:
+            term = str(c.get("term", "")).strip()
+            eng = str(c.get("english_term", "")).strip()
+            defn = str(c.get("definition", "")).strip()
+            if len(defn) > 65:
+                defn = defn[:65].rstrip() + "…"
+            parts.append(f"{term}({eng}): {defn}")
+        c_str = "; ".join(parts)
+        line = f"- [module_index={idx}] {mod['title']}"
+        if hook:
+            line += f"\n  导读：{hook}"
+        line += f"\n  核心概念：{c_str or '无'}"
+        outline_lines.append(line)
 
     user_text = (
         f"课程标题：{course['title']}\n"
@@ -520,6 +533,7 @@ async def generate_course_pass3(
         user_text=user_text,
         stage="audit",
         temperature=0.25,
+        reasoning_effort_override="low",
     )
     overview_md = clean_lecture_markdown(str(data.get("overview_markdown") or "").strip())
     raw_kmap = data.get("knowledge_map") or {}

@@ -159,33 +159,55 @@ class ImageService:
                 f"生成完成后，请将生成的图片文件直接保存或复制到 `{target_path}`（PNG 或 JPG 均可），"
                 "完成后只需回复该图片的绝对文件路径，不要解释，不要修改其他任何目录的文件。"
             )
-            cmd = [
-                bin_path,
-                "exec",
-                "--skip-git-repo-check",
-                "--sandbox",
-                "workspace-write",
-                "--ephemeral",
-                "--no-subagents",
-                "--ignore-user-config",
-                "--ignore-rules",
-                "--color",
-                "never",
-                "-c",
-                'approval_policy="never"',
-                "-C",
-                str(tmp_dir),
-                "-o",
-                str(out_txt),
-            ]
+            base_effort = slot.reasoning_effort.strip() or "medium"
+            effort_attempts = [base_effort, "low"]
             model = slot.model.strip()
-            if model and model.lower() not in ("auto", "default"):
-                cmd.extend(["-m", model])
-            effort = slot.reasoning_effort.strip() or "medium"
-            cmd.extend(["-c", f"model_reasoning_effort={effort}"])
-            cmd.append("-")
 
-            code, stdout, stderr = await self._run_cli(cmd, stdin_text=instruction, cwd=tmp_dir, timeout_sec=180)
+            code = 0
+            stdout = ""
+            stderr = ""
+            for attempt_idx, effort in enumerate(effort_attempts):
+                out_txt.unlink(missing_ok=True)
+                target_path.unlink(missing_ok=True)
+                cmd = [
+                    bin_path,
+                    "exec",
+                    "--skip-git-repo-check",
+                    "--sandbox",
+                    "workspace-write",
+                    "--ephemeral",
+                    "--no-subagents",
+                    "--ignore-user-config",
+                    "--ignore-rules",
+                    "--color",
+                    "never",
+                    "-c",
+                    'approval_policy="never"',
+                    "-C",
+                    str(tmp_dir),
+                    "-o",
+                    str(out_txt),
+                ]
+                if model and model.lower() not in ("auto", "default"):
+                    cmd.extend(["-m", model])
+                cmd.extend(["-c", f"model_reasoning_effort={effort}"])
+                cmd.append("-")
+
+                try:
+                    code, stdout, stderr = await self._run_cli(
+                        cmd, stdin_text=instruction, cwd=tmp_dir, timeout_sec=180
+                    )
+                    break
+                except ImageGenError as exc:
+                    if "超时" in str(exc) and attempt_idx + 1 < len(effort_attempts):
+                        logger.warning(
+                            "Codex image generation timed out at reasoning_effort=%s; retrying with %s",
+                            effort,
+                            effort_attempts[attempt_idx + 1],
+                        )
+                        continue
+                    raise
+
             last_msg = out_txt.read_text(encoding="utf-8", errors="replace") if out_txt.is_file() else ""
             found = _find_generated_image(target_path, tmp_dir, [last_msg, stdout, stderr])
             if found:
