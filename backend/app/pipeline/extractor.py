@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.parse
 from collections import deque
 from collections.abc import Callable
@@ -45,6 +46,33 @@ _TAG_RE = re.compile(r"<[^>]+>")
 _SHOWINFO_PTS_RE = re.compile(r"pts_time:([0-9.]+)")
 _SHOWINFO_SCENE_RE = re.compile(r"scene:([0-9.]+)")
 _MULTI_SPACE_RE = re.compile(r"\s+")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+
+
+def _clean_error_text(exc: Exception | str) -> str:
+    return _ANSI_RE.sub("", str(exc or "")).strip()
+
+
+def _detect_js_runtimes() -> dict[str, dict[str, str]]:
+    runtimes: dict[str, dict[str, str]] = {}
+    for name in ("deno", "node", "bun", "quickjs", "qjs"):
+        found = shutil.which(name)
+        if found:
+            runtimes[name] = {"path": found}
+    return runtimes
+
+
+def _cleanup_partial_downloads(output_path: Path) -> None:
+    parent = output_path.parent
+    if not parent.is_dir():
+        return
+    stem = output_path.stem
+    for pattern in ("*.part", "*.part-*", "*.ytdl", f"{stem}.f*", f"{stem}.temp.*"):
+        for f in parent.glob(pattern):
+            if f.is_file():
+                f.unlink(missing_ok=True)
+    if output_path.is_file() and output_path.stat().st_size == 0:
+        output_path.unlink(missing_ok=True)
 
 
 def parse_youtube_id(url: str) -> str | None:
@@ -153,7 +181,7 @@ def _extract_playlist_preview_sync(canonical_url: str, settings: Settings) -> di
         with YoutubeDL(opts) as ydl:
             info = ydl.extract_info(canonical_url, download=False)
     except Exception as exc:
-        raise ExtractionError(f"解析播放列表失败：{exc}") from exc
+        raise ExtractionError(f"解析播放列表失败：{_clean_error_text(exc)}") from exc
 
     if not info or not isinstance(info, dict):
         raise ExtractionError("未获取到播放列表信息，请确认链接有效且为公开/不列出列表")
@@ -229,9 +257,18 @@ def _base_ytdlp_opts(settings: Settings) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
+        "no_color": True,
         "nocheckcertificate": False,
         "noplaylist": True,
+        "retries": 10,
+        "fragment_retries": 10,
+        "file_access_retries": 5,
+        "extractor_retries": 3,
     }
+    runtimes = _detect_js_runtimes()
+    if runtimes:
+        opts["js_runtimes"] = runtimes
+        opts["remote_components"] = ["ejs:github"]
     if settings.ytdlp_proxy.strip():
         opts["proxy"] = settings.ytdlp_proxy.strip()
     browser = settings.ytdlp_cookies_from_browser.strip()
@@ -427,7 +464,7 @@ def _extract_metadata_sync(youtube_url: str, settings: Settings) -> dict[str, An
             info = ydl.extract_info(youtube_url, download=False)
     except Exception as exc:
         raise ExtractionError(
-            f"获取 YouTube 视频信息失败：{exc}。如遇地区/登录风控，请在 .env 配置 YTDLP_PROXY 或 YTDLP_COOKIES_FROM_BROWSER。"
+            f"获取 YouTube 视频信息失败：{_clean_error_text(exc)}。如遇地区/登录风控，请在「模型与设置」或 .env 配置代理 / 浏览器 Cookie。"
         ) from exc
     if not info:
         raise ExtractionError("未获取到有效的视频元数据，请检查链接是否可公开访问。")
@@ -455,27 +492,65 @@ def _download_video_sync(
                     pct = 18.0 + frac * 22.0
                     on_progress("downloading", f"正在下载 720p 视频 ({int(frac * 100)}%)", pct)
 
-    ydl_opts = _base_ytdlp_opts(settings)
-    ydl_opts.update(
-        {
-            "format": (
-                "bestvideo[height<=720][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/"
-                "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/"
-                "best[height<=720][ext=mp4]/best[height<=720]/best"
-            ),
-            "merge_output_format": "mp4",
-            "outtmpl": str(output_path),
-            "progress_hooks": [_hook],
-        }
-    )
-    try:
-        with YoutubeDL(ydl_opts) as ydl:
-            ydl.download([youtube_url])
-    except Exception as exc:
-        raise ExtractionError(f"下载 720p 视频失败：{exc}") from exc
+    strategies: list[tuple[str, dict[str, Any]]] = [
+        (
+            "720p MP4 (avc1)",
+            {
+                "format": (
+                    "bestvideo[height<=720][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/"
+                    "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/"
+                    "best[height<=720][ext=mp4]/best[height<=720]/best"
+                ),
+            },
+        ),
+        (
+            "720p 兼容流 (含 HLS)",
+            {
+                "format": "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+                "hls_prefer_native": True,
+                "concurrent_fragment_downloads": 1,
+            },
+        ),
+        (
+            "单文件直链回退",
+            {
+                "format": "best[height<=720][ext=mp4]/18/best[ext=mp4]/best",
+            },
+        ),
+    ]
 
-    if not output_path.is_file() or output_path.stat().st_size == 0:
-        raise ExtractionError("视频下载完成后未生成有效的 raw.mp4 文件。")
+    last_err = ""
+    for idx, (label, extra_opts) in enumerate(strategies):
+        if idx > 0:
+            _cleanup_partial_downloads(output_path)
+            time.sleep(1.5 if idx == 1 else 2.0)
+            if on_progress:
+                on_progress("downloading", f"下载遇到波动，正在切换策略重试（{label}）…", 18.0)
+
+        last_reported[0] = 0.0
+        ydl_opts = _base_ytdlp_opts(settings)
+        ydl_opts.update(
+            {
+                **extra_opts,
+                "merge_output_format": "mp4",
+                "outtmpl": str(output_path),
+                "progress_hooks": [_hook],
+            }
+        )
+        try:
+            with YoutubeDL(ydl_opts) as ydl:
+                ydl.download([youtube_url])
+            if output_path.is_file() and output_path.stat().st_size > 0:
+                return
+            last_err = "视频下载完成后未生成有效的 raw.mp4 文件。"
+        except Exception as exc:
+            last_err = _clean_error_text(exc)
+            logger.warning("Download strategy %d (%s) failed for %s: %s", idx + 1, label, youtube_url, last_err)
+
+    hint = ""
+    if "403" in last_err:
+        hint = "。YouTube 返回 403 时，建议在「模型与设置 → 网络与抓取」配置浏览器 Cookie（如 chrome）或切换代理节点后点击继续。"
+    raise ExtractionError(f"下载 720p 视频失败：{last_err}{hint}")
 
 
 def _probe_video_duration(video_path: Path) -> float:
@@ -825,6 +900,7 @@ async def extract_course_media(
     youtube_url: str,
     settings: Settings,
     on_progress: ProgressCallback | None = None,
+    download_semaphore: asyncio.Semaphore | None = None,
 ) -> dict[str, Any]:
     """Extract metadata, subtitles, raw.mp4, and deduplicated keyframes with disk checkpointing."""
     course_dir.mkdir(parents=True, exist_ok=True)
@@ -950,9 +1026,17 @@ async def extract_course_media(
         not have_frames_cache or not segments
     )
     if need_video:
-        if on_progress:
-            on_progress("downloading", "正在下载 720p 原视频（用于关键帧抽取与本地回放）…", 18.0)
-        await asyncio.to_thread(_download_video_sync, youtube_url, raw_video_path, settings, on_progress)
+        if download_semaphore is not None:
+            if download_semaphore.locked() and on_progress:
+                on_progress("downloading", "排队等待视频下载（单任务串行防限流）…", 17.5)
+            async with download_semaphore:
+                if on_progress:
+                    on_progress("downloading", "正在下载 720p 原视频（用于关键帧抽取与本地回放）…", 18.0)
+                await asyncio.to_thread(_download_video_sync, youtube_url, raw_video_path, settings, on_progress)
+        else:
+            if on_progress:
+                on_progress("downloading", "正在下载 720p 原视频（用于关键帧抽取与本地回放）…", 18.0)
+            await asyncio.to_thread(_download_video_sync, youtube_url, raw_video_path, settings, on_progress)
 
     # 4) If still no subtitles, try STT fallback using raw.mp4
     if not segments:

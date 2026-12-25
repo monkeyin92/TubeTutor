@@ -42,6 +42,7 @@ class PipelineManager:
         self.settings_manager = settings_manager
         self.image_service = image_service
         self._course_semaphore = asyncio.Semaphore(max(1, settings.max_concurrent_courses))
+        self._download_semaphore = asyncio.Semaphore(1)
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
 
@@ -219,6 +220,7 @@ class PipelineManager:
             youtube_url=course["youtube_url"],
             settings=eff_settings,
             on_progress=cb,
+            download_semaphore=self._download_semaphore,
         )
         meta = media["metadata"]
         frames = media["frames"]
