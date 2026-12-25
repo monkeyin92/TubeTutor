@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" fill="none" role="img" aria-label="TubeTutor Logo">
+  <defs>
+    <linearGradient id="tt-bg" x1="0" y1="0" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e5bc6" />
+      <stop offset="100%" stop-color="#1448a8" />
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" rx="22" fill="url(#tt-bg)" />
+  <g transform="translate(18, 18) scale(2.5)">
+    <path
+      d="M4.5 6.5C4.5 5.67 5.17 5 6 5H10.5C11.33 5 12 5.67 12 6.5V19C12 18.17 11.33 17.5 10.5 17.5H6C5.17 17.5 4.5 16.83 4.5 16V6.5Z"
+      stroke="#FFFFFF"
+      stroke-width="1.9"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M19.5 6.5C19.5 5.67 18.83 5 18 5H13.5C12.67 5 12 5.67 12 6.5V19C12 18.17 12.67 17.5 13.5 17.5H18C18.83 17.5 19.5 16.83 19.5 16V6.5Z"
+      stroke="#FFFFFF"
+      stroke-width="1.9"
+      stroke-linejoin="round"
+    />
+    <path d="M14.7 9.4L17.4 11.2L14.7 13V9.4Z" fill="#FFFFFF" />
+  </g>
+</svg>

@@ -1,187 +1,252 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="84" height="84" alt="TubeTutor Logo" />
+
 # TubeTutor
 
-**把视频转化为可精读的中文交互式课本** — *Turn videos and playlists into interactive Chinese study monographs.*
+### **Don't summarize videos. Study them.**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-1448a8.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12+-0f766e.svg)](https://www.python.org/)
-[![React 18](https://img.shields.io/badge/React-18-1448a8.svg)](https://react.dev/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-0f766e.svg)](https://fastapi.tiangolo.com/)
-[![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-475569.svg)](https://www.sqlite.org/)
+*Turn any YouTube lecture or entire playlist into a lossless, interactive Chinese textbook — with Feynman-style teaching, zero-loss audits, interactive diagrams, and hands-on coding labs. Local-first. Zero API key required.*
 
-TubeTutor 是一个面向技术教程、学术讲座与系列课程的**全自动本地深度学习 Web 应用**。只需在一个粘贴框里输入单个视频或整套播放列表链接（支持英文与中文视频），即可自动完成字幕提取、关键帧筛选、章节切片、费曼式无损中文精讲、防漏审计、互动图解与三模式实战编码练手台生成。
-
-<p align="center">
-  <img src="docs/assets/home-light.png" alt="TubeTutor 首页" width="100%" />
+<p>
+  <a href="https://github.com/monkeyin92/TubeTutor/stargazers"><img src="https://img.shields.io/github/stars/monkeyin92/TubeTutor?style=flat-square&color=1448a8" alt="GitHub Stars" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f766e?style=flat-square" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/Python-3.12+-1448a8?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+" />
+  <img src="https://img.shields.io/badge/React-18-0f766e?style=flat-square&logo=react&logoColor=white" alt="React 18" />
+  <img src="https://img.shields.io/badge/Tests-38%20passed-16a34a?style=flat-square" alt="Tests: 38 passed" />
 </p>
 
-## 宣传片预览
-
-<p align="center">
-  <a href="promo/tubetutor-promo.mp4">
-    <img src="docs/assets/promo-poster.png" alt="点击观看 TubeTutor 1080p 宣传片" width="90%" />
-  </a>
-  <br />
-  <sub>1080p 宣传片（含本地 Qwen3-TTS 旁白与背景配乐）：<a href="promo/tubetutor-promo.mp4"><code>promo/tubetutor-promo.mp4</code></a></sub>
+<p>
+  <strong>English</strong> · <a href="README_ZH.md">简体中文</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="#-quick-start">Quick Start</a> ·
+  <a href="#-why-tubetutor">Why TubeTutor</a> ·
+  <a href="#-highlights">Highlights</a> ·
+  <a href="#-supported-models--local-auto-discovery">Model Hub</a> ·
+  <a href="#-roadmap">Roadmap</a>
 </p>
 
----
+<img src="docs/assets/demo-preview.gif" alt="TubeTutor Demo — Paste a video or playlist link, study an interactive monograph" width="100%" />
 
-## 核心特性
+<sub>▶ Watch the full 1080p promo video (58s, local Qwen3-TTS voiceover &amp; music): <a href="promo/tubetutor-promo.mp4"><code>promo/tubetutor-promo.mp4</code></a> · <a href="docs/assets/promo-poster.png">Poster preview</a></sub>
 
-### 1. 单一智能粘贴框 · 单视频与播放列表自动识别
-- 首页共用**一个输入框**，自动识别普通视频链接、纯播放列表链接（`playlist?list=` / `PL...` ID）与混合链接（`watch?v=...&list=...`）。
-- 播放列表支持在线**预览选集**、编辑系列名、全选 / 仅选前 5 集 / 过滤已导入、关键词筛选，以及批量排队生成与「全部断点继续」。
-- 支持英文、中文等多语言视频（字幕缺失时可切换本地 `mlx-audio` 或云端 Whisper STT 兜底）。
-
-### 2. 费曼式无损中文精讲 + 逐段防漏审计 + 强制可视化图解
-- **混合章节智能切片**：保留原视频 Chapters 边界；过短章节自动合并，超长章节按 5～8 分钟句子边界拆分。
-- **Pass 1（费曼精讲）**：拒绝空洞摘要，将原视频知识点还原为通俗易懂的中文教材精讲，支持 KaTeX 数学公式、高亮代码块、核心概念与随堂测验。
-- **Pass 2（防漏审计）**：对比原字幕逐段查漏，定向补全遗漏前提、专有名词与边界条件，绝不重写原稿防缩水。
-- **互动图解与概念配图**：内置 XSS 安全的声明式 `tt-figure` 交互组件（分步动画、对比表、流程图、公式拆解、矩阵），并支持自动调用生图模型补充概念插画（生图未就绪时自动暂停并引导配置，不会默默丢图）。
-- **Pass 3（全局导读）**：生成课程总览、可点击跳转的知识脉络图与双语术语词典。
-
-### 3. 三模式主动编码实战练手台
-围绕课程中最值得亲自动手的核心逻辑，提供三种拒绝「纯抄代码」的练手模式：
-1. **核心填空（`fill_core`）**：脚手架、模拟数据与单元测试全部就绪，只留空核心 20～50 行，写完即跑隔离单测验证。
-2. **破坏性排查 Bug（`bug_hunt`）**：在真实生产级代码中埋入隐蔽边界缺陷，亲手定位并修复。
-3. **架构挑刺（`arch_critique`）**：围绕数据流、并发量与边界权衡追问设计决策。
-
-### 4. 三栏交互式精读工作台
-- **左栏（目录导航）**：学习进度条、课程总览、全局术语词典、章节分组列表与完成勾选（支持 `⌘K` 快速跳转与 `j`/`k` 切节）。
-- **中栏（精讲课本）**：精装出版级排版、可调字号、暖白 / 深色双主题、代码一键复制、Mermaid 流程图缩放全屏、**本地 Qwen3-TTS 有声精讲播放器**与可折叠双语字幕区。
-- **右栏（AI 私教 · 测验 · 实战练手）**：SSE 流式 **AI 私教**（支持中栏划词一键发问）、随堂测验即时批改、三模式实战编码台。
-- **便携与导出**：右下角可拖拽双源悬浮小窗（YouTube 嵌入 ⇄ 本地 `raw.mp4` 精准跳转）；支持一键导出 **Obsidian / Typora 友好带图 Markdown ZIP 包**，以及随时清理原视频释放磁盘空间。
-
-### 5. 可视化模型与环境中心（零 .env 负担）
-- **自动发现本地能力**：一键检测并连接 **Codex CLI**、**Antigravity CLI（含 Nano Banana 生图）**、**Claude Code CLI**、**MLX Qwen3-TTS / STT**、**Ollama** 与 **LM Studio**。
-- **自由混搭第三方 API**：填写任意 OpenAI 兼容 Base URL 与 API Key，自动拉取 `/models` 列表并按 LLM / 生图 / TTS / STT 分类选择。
-- **运行环境红绿灯与安装指引**：顶栏实时区分「核心必需依赖（`ffmpeg / ffprobe`、`yt-dlp`）」与「可选本地工具」，缺失必需项时在首页亮红灯并给出分平台一键复制安装命令，底部内置「环境检测」按钮验证连通性。
+</div>
 
 ---
 
-## 界面预览
+## Why TubeTutor?
 
-| 深色模式首页 | 三栏精读工作台（互动图解 + AI 私教） |
+Most "AI video summarizers" compress a 90-minute lecture into 10 forgettable bullet points — stripping away proofs, edge cases, diagrams, and everything that actually teaches you. TubeTutor is built for **deep technical mastery**, not skimming.
+
+| Dimension | Watching Raw Video | AI Video Summarizers | **TubeTutor** |
+| :--- | :--- | :--- | :--- |
+| **Single Video & Playlists** | Manual switching | Usually single video only | One smart paste box auto-detects videos, playlists & mixed URLs with batch queueing |
+| **Knowledge Fidelity** | Complete, but linear & hard to search | Aggressive compression; drops crucial nuance | **Pass 1 Feynman lecture + Pass 2 zero-loss audit** appends missed premises & edge cases without shrinking |
+| **Visual Intuition** | Pause & scrub slides | Wall of plain text | Declarative `tt-figure` interactive animations, mandatory concept illustrations & KaTeX math |
+| **Active Coding Practice** | None | Generic quiz at best | **3-mode coding lab** (`fill_core`, `bug_hunt`, `arch_critique`) with isolated unit tests |
+| **Study Continuity** | Remember timestamps yourself | Weak / nonexistent | Auto-saved reading bookmarks & **1-click *Continue Reading*** straight to the exact section & scroll offset |
+| **Models, Cost & Privacy** | Free (platform-locked) | Cloud subscription, data leaves machine | Auto-discovers local **Codex / AGY Nano Banana / Claude CLI / MLX Qwen3-TTS / Ollama / LM Studio** — zero API key — or any OpenAI-compatible API |
+| **Knowledge Reuse** | Trapped in video | Copy-paste raw text | 1-click **Obsidian / Typora-ready Markdown ZIP** export with embedded images |
+
+---
+
+## Highlights
+
+- **One Smart Paste Box** — Drop a single video, a full `playlist?list=` URL, or a mixed `watch?v=...&list=...` link. Preview episodes, pick what to import, filter already-added lectures, and resume failed runs from the exact checkpoint.
+- **Feynman Pedagogy + Pass 2 Zero-Loss Audit** — Hybrid chapter chunking keeps natural topic boundaries (5–8 min segments). Pass 1 teaches intuitively in Chinese with bilingual terminology, KaTeX math, and code blocks; Pass 2 diffs against the original transcript and surgically appends missed premises, numbers, and caveats instead of rewriting.
+- **Interactive Diagrams & Mandatory Concept Illustrations** — Renders XSS-safe declarative `tt-figure` widgets (step-by-step animations, comparison tables, flows, formula breakdowns, matrices) and auto-generates clean conceptual illustrations. If no image backend is configured, the pipeline pauses cleanly and guides you to enable one — never silently dropping visuals.
+- **3-Mode Hands-On Coding Lab** — Stop copy-pasting boilerplate. Practice only the 20–50 lines that matter via **Fill-in-the-Core** (`fill_core` with ready-made unit tests), **Bug Hunt** (`bug_hunt` with subtle injected production bugs), and **Architecture Critique** (`arch_critique` probing concurrency & trade-offs).
+- **Zero-API-Key Local Discovery & Health Monitor** — Automatically detects installed CLI agents, local MLX Qwen3-TTS/STT, Ollama, and LM Studio, and mixes freely with any OpenAI-compatible cloud API. The live top-bar health pill highlights missing core dependencies (`ffmpeg`, `yt-dlp`) with OS-specific copyable install commands.
+- **Reading Ergonomics & Portable Knowledge** — Auto-saves your last-read view, module, and scroll position across home & playlist cards. Includes a streaming **AI Tutor** with highlight-to-ask, local **Qwen3-TTS** audiobook playback, `⌘K` quick jump, dual-source floating video player (YouTube ⇄ local `raw.mp4`), and **Obsidian / Typora Markdown ZIP** export.
+
+---
+
+## Interface Preview
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/home-dark.png" />
+  <img src="docs/assets/home-light.png" alt="TubeTutor Home — Adapts automatically to GitHub Light and Dark mode" width="100%" />
+</picture>
+
+<div align="center"><sub>Home Library — automatically switches between Light &amp; Dark preview with your GitHub theme.</sub></div>
+
+<br />
+
+| Three-Pane Interactive Workbench &amp; AI Tutor | Three-Mode Coding Practice Lab |
 | :---: | :---: |
-| ![深色模式首页](docs/assets/home-dark.png) | ![三栏精读工作台](docs/assets/workbench-lecture.png) |
+| <img src="docs/assets/workbench-lecture.png" alt="TubeTutor Interactive Lecture Workbench" width="100%" /> | <img src="docs/assets/workbench-practice.png" alt="TubeTutor Coding Practice Lab" width="100%" /> |
 
-| 三模式编码实战练手台 | 模型与设置中心 |
+| Visual Model Hub &amp; Local Auto-Discovery | 1080p Promo Video (Qwen3-TTS Voiceover) |
 | :---: | :---: |
-| ![实战练手台](docs/assets/workbench-practice.png) | ![模型与设置中心](docs/assets/settings-models.png) |
+| <img src="docs/assets/settings-models.png" alt="TubeTutor Settings and Model Discovery Hub" width="100%" /> | <a href="promo/tubetutor-promo.mp4"><img src="docs/assets/promo-poster.png" alt="TubeTutor 1080p Promo Poster" width="100%" /></a> |
 
 ---
 
-## 技术架构
+## Quick Start
 
-```mermaid
-flowchart LR
-    U["粘贴视频 / 播放列表链接"] --> E["Extractor\nyt-dlp + FFmpeg + phash"]
-    E --> C["Hybrid Chunker\n5-8 分钟章节切片"]
-    C --> G1["Pass 1 · 费曼精讲\n图解动画 + 概念配图"]
-    G1 --> G2["Pass 2 · 防漏审计\n定向补全不缩水"]
-    G2 --> G3["Pass 3 · 全局导读\n知识脉络 + 术语表"]
-    G3 --> DB[("SQLite WAL\n断点续传与持久化")]
-    DB --> UI["React 三栏精读工作台\nAI 私教 / 测验 / 实战练手 / TTS"]
-```
-
-- **后端**：Python 3.12+（`uv` 管理依赖）、FastAPI、SQLite（WAL 模式）、`yt-dlp`、FFmpeg、`imagehash`、OpenAI Python SDK（兼容任意多模态 API 与本地 CLI）。
-- **前端**：React 18、TypeScript、Vite、Tailwind CSS、`react-markdown`、`remark-math`、`rehype-katex`、`rehype-highlight`、`mermaid`（`strict` + `DOMPurify` 安全渲染）。
-
----
-
-## 快速开始
-
-### 环境要求
-
-| 依赖 | 说明 | macOS | Linux (Ubuntu/Debian) | Windows |
-| :--- | :--- | :--- | :--- | :--- |
-| **FFmpeg** | 必需（抽帧 / 音频转换） | `brew install ffmpeg` | `sudo apt install -y ffmpeg` | `winget install Gyan.FFmpeg` |
-| **uv** | 必需（Python 环境） | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | 同左 | `powershell -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
-| **Node.js 20+ & pnpm** | 必需（前端构建） | `brew install node && npm i -g pnpm` | NodeSource + `npm i -g pnpm` | `winget install OpenJS.NodeJS.LTS` |
-| **Codex / AGY / Claude CLI** | 可选（免 Key 本地调用） | 按各自官方 CLI 安装登录 | 同左 | 同左 |
-| **mlx-audio (Qwen3-TTS)** | 可选（Apple Silicon 朗读） | `uv pip install mlx-audio` | — | — |
-
-### 安装与启动
+Start locally in under 30 seconds — **no `.env` editing required**:
 
 ```bash
-# 1. 克隆仓库
-git clone https://github.com/monkeyin92/TubeTutor.git
-cd TubeTutor
-
-# 2. 复制配置模板（也可以启动后直接在网页「模型与设置」中可视化配置）
-cp .env.example .env
-
-# 3. 一键启动（开发模式：前端 127.0.0.1:5173 + 后端 127.0.0.1:8000）
-chmod +x start.sh
-./start.sh
-
-# 或使用单端口生产模式（自动构建前端并托管在 127.0.0.1:8000）
+git clone https://github.com/monkeyin92/TubeTutor.git && cd TubeTutor
+chmod +x start.sh && ./start.sh
+# Or build & serve on a single production port:
 ./start.sh --prod
 ```
 
-> **本地代理提示**：如果本机开启了 HTTP 系统代理（如 `127.0.0.1:7890`），请使用 **`http://127.0.0.1:5173`**（或生产模式 **`http://127.0.0.1:8000`**）访问，避免代理拦截 `localhost`。
+1. Open **`http://127.0.0.1:5173`** (or **`http://127.0.0.1:8000`** with `--prod`).
+   > Use `127.0.0.1` instead of `localhost` if your machine runs a local HTTP proxy (e.g., `127.0.0.1:7890`).
+2. Click **Models & Settings** in the top bar to auto-connect local CLIs/models or add any OpenAI-compatible API — changes hot-reload immediately.
+3. Paste any YouTube video or playlist URL and hit **Start**.
 
-### 配置模型
+<details>
+<summary><strong>Prerequisites &amp; Manual <code>.env</code> Setup</strong></summary>
 
-推荐启动后直接点击右上角 **「模型与设置」**：
-- **本地连接**：自动扫描本机已安装的 Codex CLI、Antigravity CLI（含 Nano Banana 生图）、Claude CLI、MLX Qwen3-TTS、Ollama 与 LM Studio，点击连接即可使用。
-- **第三方 API**：添加任意 OpenAI 兼容服务（OpenAI / Gemini / OpenRouter / 百炼 / vLLM 等），一键测试连接并获取模型列表。
-- **按功能自由分配**：主精讲 LLM、防漏审计 LLM、AI 私教 LLM、概念配图生图、有声精讲 TTS 与无字幕 STT 可各自独立指定来源与模型，保存后实时热生效。
+| Dependency | Role | macOS | Linux (Ubuntu/Debian) | Windows |
+| :--- | :--- | :--- | :--- | :--- |
+| **FFmpeg** | Required (frame extraction &amp; audio) | `brew install ffmpeg` | `sudo apt install -y ffmpeg` | `winget install Gyan.FFmpeg` |
+| **uv** | Required (Python environment) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | Same as macOS | `powershell -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+| **Node.js 20+ &amp; pnpm** | Required (frontend) | `brew install node && npm i -g pnpm` | NodeSource + `npm i -g pnpm` | `winget install OpenJS.NodeJS.LTS` |
+| **Codex / AGY / Claude CLI** | Optional (zero-API-key local agents) | Official CLI + login | Same as macOS | Same as macOS |
+| **mlx-audio (Qwen3-TTS)** | Optional (Apple Silicon voiceover) | `uv pip install mlx-audio` | — | — |
+
+If you prefer environment variables over the web Settings UI:
+
+```bash
+cp .env.example .env
+# Edit LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, YTDLP_PROXY, YTDLP_COOKIES_FROM_BROWSER, etc.
+```
+
+</details>
 
 ---
 
-## 目录结构
+## Supported Models & Local Auto-Discovery
+
+Mix and match providers **per capability slot** from the web Settings UI — every change hot-reloads without restarting:
+
+| Capability Slot | Local (Zero API Key) | Third-Party API (OpenAI-Compatible) |
+| :--- | :--- | :--- |
+| **Lecture LLM** *(multimodal)* | Codex CLI · Antigravity CLI · Claude Code CLI · Ollama · LM Studio | OpenAI · Gemini · OpenRouter · DashScope · vLLM · any `/v1` endpoint |
+| **Audit &amp; Summary LLM** | Codex CLI · Antigravity CLI · Claude Code CLI · Ollama · LM Studio | Any OpenAI-compatible chat model |
+| **AI Tutor** *(streaming Q&amp;A)* | Codex CLI · Antigravity CLI · Claude Code CLI · Ollama · LM Studio | Any OpenAI-compatible chat model |
+| **Concept Illustrations** | Codex CLI native image gen · Antigravity Nano Banana | DALL-E · GPT-Image · Flux · Seedream · any `/images/generations` endpoint |
+| **Voiceover TTS** | Local MLX **Qwen3-TTS** *(Apple Silicon)* | OpenAI-compatible `/audio/speech` providers |
+| **No-Subtitle STT** | Local MLX Whisper / `mlx-audio` STT | OpenAI Whisper / compatible `/audio/transcriptions` providers |
+
+---
+
+## Architecture & Developer Reference
+
+<details>
+<summary><strong>System Architecture &amp; Tech Stack</strong></summary>
+
+```mermaid
+flowchart LR
+    U["Video / Playlist URL"] --> E["Extractor\nyt-dlp + FFmpeg + phash"]
+    E --> C["Hybrid Chunker\n5–8 min chapter boundaries"]
+    C --> G1["Pass 1 · Feynman Lecture\ntt-figure + concept illustrations"]
+    G1 --> G2["Pass 2 · Zero-Loss Audit\nsurgical supplement pass"]
+    G2 --> G3["Pass 3 · Global Overview\nknowledge map + glossary"]
+    G3 --> DB[("SQLite WAL\ncheckpoints & persistence")]
+    DB --> UI["React 18 Workbench\nAI Tutor · Quiz · Practice Lab · TTS"]
+```
+
+- **Backend**: Python 3.12+ (`uv`), FastAPI, SQLite (WAL mode), `yt-dlp`, FFmpeg, `imagehash`, OpenAI Python SDK.
+- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, `react-markdown`, `remark-math`, `rehype-katex`, `rehype-highlight`, `mermaid` (`strict` + `DOMPurify`).
+
+</details>
+
+<details>
+<summary><strong>Project Structure</strong></summary>
 
 ```text
 TubeTutor/
-├── .env.example                 # 环境变量配置模板
-├── start.sh                     # 一键启动脚本（支持 --prod 单端口模式）
-├── LICENSE                      # MIT 开源协议
-├── docs/assets/                 # README 截图与宣传片封面
-├── promo/                       # 1080p 项目宣传片（tubetutor-promo.mp4）
+├── .env.example                 # Optional environment variable template
+├── start.sh                     # One-click dev & --prod launcher
+├── LICENSE                      # MIT License
+├── docs/assets/                 # Brand logo, demo GIF & UI screenshots
+├── promo/tubetutor-promo.mp4    # 1080p promo video with Qwen3-TTS voiceover
 ├── backend/
 │   ├── pyproject.toml
 │   ├── app/
-│   │   ├── main.py              # FastAPI 入口、CORS 与 SPA 托管
-│   │   ├── config.py            # .env 基础配置与 CLI 路径探测
-│   │   ├── settings_store.py    # 运行时可视化设置、加密掩码与本地探测
-│   │   ├── db.py                # SQLite WAL 持久化层与幂等迁移
-│   │   ├── schemas.py           # Pydantic API 与流水线数据模型
+│   │   ├── main.py              # FastAPI entry, CORS & SPA hosting
+│   │   ├── config.py            # .env config & CLI path resolution
+│   │   ├── settings_store.py    # Runtime UI settings, masking & local discovery
+│   │   ├── db.py                # SQLite WAL layer & idempotent migrations
+│   │   ├── schemas.py           # Pydantic API & pipeline models
 │   │   ├── routers/             # health / settings / courses / playlists / study
 │   │   └── pipeline/            # extractor / chunker / llm / generator / image_gen / tts / practice / exporter / runner
-│   └── tests/                   # 后端单元与集成测试（24 个测试用例）
+│   └── tests/                   # Backend test suite (38 pytest cases)
 └── frontend/
-    ├── vite.config.ts           # 绑定 127.0.0.1 并代理 /api
+    ├── vite.config.ts           # Bound to 127.0.0.1 with /api proxy
     └── src/
         ├── pages/               # HomePage / PlaylistDetailPage / CoursePage / SettingsPage
-        ├── components/          # AppTopNav / HealthBadge / EnvironmentBanner / LecturePane / InteractiveFigure / PracticeLabTab / AiTutorTab / QuizTab / ...
-        ├── api/client.ts        # REST + SSE 进度与流式私教
+        ├── components/          # AppTopNav / GitHubLink / HealthBadge / LecturePane / InteractiveFigure / PracticeLabTab / ...
+        ├── utils/               # format / readingHistory
+        ├── api/client.ts        # REST + SSE progress & streaming AI tutor
         └── types/course.ts
 ```
 
----
+</details>
 
-## 运行测试与构建
+<details>
+<summary><strong>Running Tests &amp; Production Build</strong></summary>
 
 ```bash
-# 后端测试
+# Backend unit & integration tests (38 pytest cases)
 cd backend && uv run pytest -v
 
-# 前端类型检查与生产构建
+# Frontend typecheck & production build
 cd frontend && pnpm run build
 ```
 
+</details>
+
+<details>
+<summary><strong>Troubleshooting &amp; FAQ</strong></summary>
+
+- **Top-bar environment badge is red**: Click it to see which required dependency is missing (usually `ffmpeg` or `yt-dlp`), run the copyable OS-specific install command, then click **Check Environment** at the bottom of the popover.
+- **Course paused at "Image model required"**: TubeTutor enforces visual clarity rather than silently dropping diagrams. Open **Models & Settings → Concept Illustrations**, bind Codex CLI, Antigravity Nano Banana, or a third-party image API, then click **Resume**.
+- **YouTube bot check / HTTP 403**: Open **Models & Settings → Network & Extraction** to configure a proxy URL or browser cookies (e.g., `chrome`).
+- **Server restarted or a single episode failed**: Pipelines are checkpointed in SQLite — completed downloads, frames, and modules are reused automatically when you click **Resume from Checkpoint**.
+
+</details>
+
 ---
 
-## 常见问题
+## Roadmap
 
-- **顶栏「运行环境」亮红灯**：点击查看缺失的核心必需依赖（通常是 FFmpeg 或 yt-dlp），复制面板中的安装命令执行后，点击底部「环境检测」即可恢复绿灯。
-- **生成课程时提示「待配生图」并暂停**：为了保证每篇精讲都具备直观图解，请点击提示前往「模型与设置 → 概念配图生图」绑定 Codex CLI、Antigravity Nano Banana 或第三方生图 API，随后点击「继续」。
-- **YouTube 提示人机验证（Bot check）**：在「模型与设置 → 网络与抓取」中填写代理地址或选择浏览器 Cookie（如 `chrome`）。
-- **服务重启或单集失败**：任务支持断点续传，已完成下载、抽帧与小节精讲均会安全复用，直接点击「断点继续」即可。
+- **Now**
+  - [x] Unified single paste box for single videos &amp; full playlists with episode picker
+  - [x] Pass 1 Feynman lecture + Pass 2 zero-loss audit + `tt-figure` animations + mandatory illustrations
+  - [x] 3-mode hands-on coding practice lab (`fill_core` / `bug_hunt` / `arch_critique`)
+  - [x] Zero-API-key local CLI discovery, Qwen3-TTS playback &amp; reading bookmark resume
+- **Next**
+  - [ ] Bilibili &amp; local `.mp4` / audio file import
+  - [ ] One-click `docker-compose.yml` deployment
+- **Later**
+  - [ ] Anki / spaced-repetition flashcard export from key concepts &amp; quizzes
+  - [ ] Multilingual textbook output mode (English, Japanese &amp; bilingual study editions)
 
 ---
 
-## 开源协议
+## Contributing
 
-本项目基于 [MIT License](LICENSE) 开源，欢迎提交 Issue 与 Pull Request 共建。
+Issues, feature proposals, and pull requests are welcome! Before opening a PR, please run `cd backend && uv run pytest -v` and `cd frontend && pnpm run build`.
+
+---
+
+## Star History
+
+<a href="https://star-history.com/#monkeyin92/TubeTutor&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=monkeyin92/TubeTutor&amp;type=Date&amp;theme=dark" />
+    <img src="https://api.star-history.com/svg?repos=monkeyin92/TubeTutor&amp;type=Date" alt="Star History Chart" width="100%" />
+  </picture>
+</a>
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
